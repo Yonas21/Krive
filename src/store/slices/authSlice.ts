@@ -30,17 +30,74 @@ export const authSlice: StateCreator<AuthSlice> = (set, get) => ({
       // TODO: Implement actual API call
       // const response = await authService.login(credentials);
       
-      // Mock response for now
-      const mockUser: User = {
-        uid: 'user-123',
-        role: 'parent',
-        phone: credentials.phone,
-        name: 'John Doe',
-        locale: 'en',
-        parentChildren: [],
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+      // Mock response based on phone number to simulate different user roles
+      let mockUser: User;
+      
+      if (credentials.phone.includes('parent')) {
+        mockUser = {
+          uid: 'parent-123',
+          role: 'parent',
+          phone: credentials.phone,
+          email: 'parent@example.com',
+          name: 'Abebe Kebede',
+          locale: 'en',
+          parentChildren: ['child-1', 'child-2'],
+          schoolId: 'school-1',
+          createdAt: new Date('2023-01-15'),
+          updatedAt: new Date(),
+        };
+      } else if (credentials.phone.includes('driver')) {
+        mockUser = {
+          uid: 'driver-123',
+          role: 'driver',
+          phone: credentials.phone,
+          email: 'driver@example.com',
+          name: 'John Smith',
+          locale: 'en',
+          providerId: 'provider-1',
+          schoolId: 'school-1',
+          createdAt: new Date('2023-02-20'),
+          updatedAt: new Date(),
+        };
+      } else if (credentials.phone.includes('student')) {
+        mockUser = {
+          uid: 'student-123',
+          role: 'student',
+          phone: credentials.phone,
+          email: 'student@example.com',
+          name: 'Kidist Abebe',
+          locale: 'en',
+          schoolId: 'school-1',
+          createdAt: new Date('2023-03-10'),
+          updatedAt: new Date(),
+        };
+      } else if (credentials.phone.includes('admin')) {
+        mockUser = {
+          uid: 'admin-123',
+          role: 'school_admin',
+          phone: credentials.phone,
+          email: 'admin@school.com',
+          name: 'Admin User',
+          locale: 'en',
+          schoolId: 'school-1',
+          createdAt: new Date('2023-01-01'),
+          updatedAt: new Date(),
+        };
+      } else {
+        // Default parent user
+        mockUser = {
+          uid: 'user-123',
+          role: 'parent',
+          phone: credentials.phone,
+          email: 'user@example.com',
+          name: 'Default User',
+          locale: 'en',
+          parentChildren: ['child-1'],
+          schoolId: 'school-1',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+      }
 
       set({
         user: mockUser,
@@ -65,13 +122,15 @@ export const authSlice: StateCreator<AuthSlice> = (set, get) => ({
       
       // Mock response for now
       const mockUser: User = {
-        uid: 'user-456',
+        uid: `user-${Date.now()}`,
         role: userData.role,
         phone: userData.phone,
         email: userData.email,
         name: userData.name,
         locale: 'en',
-        parentChildren: [],
+        parentChildren: userData.role === 'parent' ? [] : undefined,
+        providerId: userData.role === 'driver' ? 'provider-1' : undefined,
+        schoolId: 'school-1',
         createdAt: new Date(),
         updatedAt: new Date(),
       };
