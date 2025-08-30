@@ -93,9 +93,17 @@ export const useAppState = () => {
     theme: store.theme,
     language: store.language,
     userPreferences: store.userPreferences,
+    schools: store.schools,
+    providers: store.providers,
+    selectedSchool: store.selectedSchool,
+    selectedProvider: store.selectedProvider,
     setTheme: store.setTheme,
     setLanguage: store.setLanguage,
     setUserPreferences: store.setUserPreferences,
+    fetchSchools: store.fetchSchools,
+    fetchProviders: store.fetchProviders,
+    setSelectedSchool: store.setSelectedSchool,
+    setSelectedProvider: store.setSelectedProvider,
   };
 };
 
@@ -103,12 +111,18 @@ export const useVoucherStore = () => {
   const store = useAppStore();
   return {
     vouchers: store.vouchers,
+    products: store.products,
     selectedVoucher: store.selectedVoucher,
+    isLoading: store.isLoading,
+    error: store.error,
+    fetchVouchers: store.fetchVouchers,
+    fetchProducts: store.fetchProducts,
     createVoucher: store.createVoucher,
-    validateVoucher: store.validateVoucher,
+    getVoucher: store.getVoucher,
     transferVoucher: store.transferVoucher,
-    refundVoucher: store.refundVoucher,
+    requestRefund: store.requestRefund,
     setSelectedVoucher: store.setSelectedVoucher,
+    clearError: store.clearError,
   };
 };
 
@@ -117,10 +131,14 @@ export const useChildStore = () => {
   return {
     children: store.children,
     selectedChild: store.selectedChild,
-    addChild: store.addChild,
+    isLoading: store.isLoading,
+    error: store.error,
+    fetchChildren: store.fetchChildren,
+    createChild: store.createChild,
     updateChild: store.updateChild,
-    removeChild: store.removeChild,
+    deleteChild: store.deleteChild,
     setSelectedChild: store.setSelectedChild,
+    clearError: store.clearError,
   };
 };
 
@@ -128,11 +146,15 @@ export const useRouteStore = () => {
   const store = useAppStore();
   return {
     routes: store.routes,
-    selectedRoute: store.selectedRoute,
-    currentLocation: store.currentLocation,
+    currentSession: store.currentSession,
+    isLoading: store.isLoading,
+    error: store.error,
     fetchRoutes: store.fetchRoutes,
-    setSelectedRoute: store.setSelectedRoute,
-    updateLocation: store.updateLocation,
+    getRoute: store.getRoute,
+    startSession: store.startSession,
+    endSession: store.endSession,
+    setCurrentSession: store.setCurrentSession,
+    clearError: store.clearError,
   };
 };
 
@@ -141,21 +163,29 @@ export const useNotificationStore = () => {
   return {
     notifications: store.notifications,
     unreadCount: store.unreadCount,
-    addNotification: store.addNotification,
+    isLoading: store.isLoading,
+    error: store.error,
+    fetchNotifications: store.fetchNotifications,
     markAsRead: store.markAsRead,
-    clearAll: store.clearAll,
+    markAllAsRead: store.markAllAsRead,
+    addNotification: store.addNotification,
+    clearNotifications: store.clearNotifications,
+    clearError: store.clearError,
   };
 };
 
 export const usePaymentStore = () => {
   const store = useAppStore();
   return {
-    paymentMethods: store.paymentMethods,
-    selectedMethod: store.selectedMethod,
-    paymentHistory: store.paymentHistory,
-    setPaymentMethod: store.setPaymentMethod,
-    processPayment: store.processPayment,
-    getPaymentHistory: store.getPaymentHistory,
+    payments: store.payments,
+    currentPayment: store.currentPayment,
+    isLoading: store.isLoading,
+    error: store.error,
+    fetchPayments: store.fetchPayments,
+    createPayment: store.createPayment,
+    getPayment: store.getPayment,
+    setCurrentPayment: store.setCurrentPayment,
+    clearError: store.clearError,
   };
 };
 
