@@ -1,197 +1,303 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
+  TouchableOpacity,
   Alert,
   Modal,
-  TouchableOpacity,
+  Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { BarCodeScanner } from 'expo-barcode-scanner';
 
 import { Header } from '../../components/common/Header';
-// import { QRScanner } from '../../components/common/QRScanner';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
-import { useVoucherStore } from '../../store';
+import { LoadingSpinner } from '../../components/common/LoadingSpinner';
+import { useAuthStore, useRouteStore } from '../../store';
 import { COLORS, TYPOGRAPHY, SPACING } from '../../constants';
 
+const { width, height } = Dimensions.get('window');
+const SCAN_AREA_SIZE = Math.min(width, height) * 0.7;
+
 export const QRScannerScreen: React.FC = () => {
-  const [showScanner, setShowScanner] = useState(false);
-  const [scannedVoucher, setScannedVoucher] = useState<any>(null);
-  const [isValidating, setIsValidating] = useState(false);
-  
-  const { validateVoucher, isLoading } = useVoucherStore();
+  const { user } = useAuthStore();
+  const { currentSession } = useRouteStore();
+  const [hasPermission, setHasPermission] = useState<boolean | null>(null);
+  const [scanned, setScanned] = useState(false);
+  const [isScanning, setIsScanning] = useState(true);
+  const [scanResult, setScanResult] = useState<any>(null);
+  const [showResult, setShowResult] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
 
-  const handleScan = async (qrData: string) => {
+  useEffect(() => {
+    (async () => {
+      const { status } = await BarCodeScanner.requestPermissionsAsync();
+      setHasPermission(status === 'granted');
+    })();
+  }, []);
+
+  const handleBarCodeScanned = ({ type, data }: { type: string; data: string }) => {
+    if (scanned || !isScanning) return;
+
+    setScanned(true);
+    setIsScanning(false);
+    
     try {
-      const voucherData = JSON.parse(qrData);
-      
-      if (voucherData.type !== 'voucher') {
-        Alert.alert('Invalid QR Code', 'This QR code is not a valid voucher.');
-        return;
-      }
-
-      setScannedVoucher(voucherData);
-      setShowScanner(false);
-      
-      // Auto-validate the voucher
-      await handleValidateVoucher(voucherData.voucherId);
-      
+      const result = JSON.parse(data);
+      setScanResult(result);
+      setShowResult(true);
     } catch (error) {
-      Alert.alert('Error', 'Unable to read QR code. Please try again.');
+      Alert.alert('Invalid QR Code', 'The scanned QR code is not valid.');
+      resetScanner();
     }
   };
 
-  const handleValidateVoucher = async (voucherId: string) => {
-    setIsValidating(true);
+  const handleValidateVoucher = async () => {
+    if (!scanResult) return;
+
+    setIsProcessing(true);
     
     try {
-      const result = await validateVoucher({ voucherId });
+      // TODO: Implement actual validation API call
+      // const response = await validationService.validateVoucher(scanResult);
       
-      if (result.success) {
+      // Mock validation response
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      
+      const isValid = Math.random() > 0.1; // 90% success rate for demo
+      
+      if (isValid) {
         Alert.alert(
-          'Voucher Validated',
-          `Voucher validated successfully. ${result.rideBalance} rides remaining.`,
+          'Validation Successful',
+          'Voucher has been validated successfully.',
           [
             {
-              text: 'OK',
+              text: 'Continue Scanning',
               onPress: () => {
-                setScannedVoucher(null);
-                setIsValidating(false);
-              }
-            }
+                setShowResult(false);
+                resetScanner();
+              },
+            },
           ]
         );
       } else {
-        Alert.alert('Validation Failed', result.message || 'Unable to validate voucher.');
-        setIsValidating(false);
+        Alert.alert(
+          'Validation Failed',
+          'This voucher is invalid or has expired.',
+          [
+            {
+              text: 'Try Again',
+              onPress: () => {
+                setShowResult(false);
+                resetScanner();
+              },
+            },
+          ]
+        );
       }
     } catch (error) {
-      Alert.alert('Error', 'Network error. Please try again.');
-      setIsValidating(false);
+      Alert.alert('Error', 'Failed to validate voucher. Please try again.');
+    } finally {
+      setIsProcessing(false);
     }
   };
 
-  const handleManualEntry = () => {
-    Alert.prompt(
-      'Manual Voucher Entry',
-      'Enter voucher ID:',
+  const handleRejectVoucher = () => {
+    Alert.alert(
+      'Reject Voucher',
+      'Are you sure you want to reject this voucher?',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Validate',
-          onPress: (voucherId) => {
-            if (voucherId && voucherId.trim()) {
-              handleValidateVoucher(voucherId.trim());
-            }
-          }
-        }
-      ],
-      'plain-text'
+          text: 'Reject',
+          style: 'destructive',
+          onPress: () => {
+            setShowResult(false);
+            resetScanner();
+          },
+        },
+      ]
     );
   };
 
   const resetScanner = () => {
-    setScannedVoucher(null);
-    setIsValidating(false);
+    setScanned(false);
+    setIsScanning(true);
+    setScanResult(null);
   };
+
+  const toggleFlashlight = () => {
+    // TODO: Implement flashlight toggle
+    Alert.alert('Flashlight', 'Flashlight feature coming soon!');
+  };
+
+  if (hasPermission === null) {
+    return <LoadingSpinner fullScreen text="Requesting camera permission..." />;
+  }
+
+  if (hasPermission === false) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <Header 
+          title="QR Scanner" 
+          subtitle="Camera permission required"
+          showBack
+        />
+        <View style={styles.permissionContainer}>
+          <Card style={styles.permissionCard}>
+            <Ionicons name="camera-outline" size={64} color={COLORS.GRAY_400} />
+            <Text style={styles.permissionTitle}>Camera Permission Required</Text>
+            <Text style={styles.permissionText}>
+              This app needs camera access to scan QR codes. Please enable camera permissions in your device settings.
+            </Text>
+            <Button
+              title="Grant Permission"
+              onPress={() => {
+                // TODO: Navigate to settings or request permission again
+                Alert.alert('Permission', 'Please enable camera permissions in your device settings.');
+              }}
+              style={styles.permissionButton}
+            />
+          </Card>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
       <Header 
         title="QR Scanner" 
-        subtitle="Scan student vouchers"
-        rightIcon="keyboard-outline"
-        onRightPress={handleManualEntry}
+        subtitle={currentSession ? `Route: ${currentSession.routeId}` : 'Scan student vouchers'}
+        rightIcon="flashlight"
+        onRightPress={toggleFlashlight}
       />
       
-      <View style={styles.content}>
-        {!showScanner && !scannedVoucher && (
-          <View style={styles.welcomeContainer}>
-            <Card style={styles.welcomeCard}>
-              <View style={styles.iconContainer}>
-                <Ionicons name="qr-code" size={64} color={COLORS.PRIMARY} />
-              </View>
-              
-              <Text style={styles.welcomeTitle}>Scan Student Voucher</Text>
-              <Text style={styles.welcomeText}>
-                Scan the QR code on a student's phone to validate their transport voucher.
-              </Text>
-              
-              <Button
-                title="Start Scanning"
-                onPress={() => setShowScanner(true)}
-                fullWidth
-                style={styles.scanButton}
-                icon={<Ionicons name="camera" size={20} color={COLORS.WHITE} />}
-              />
-              
-              <TouchableOpacity 
-                style={styles.manualButton}
-                onPress={handleManualEntry}
-              >
-                <Ionicons name="keyboard-outline" size={20} color={COLORS.PRIMARY} />
-                <Text style={styles.manualButtonText}>Enter Voucher ID Manually</Text>
-              </TouchableOpacity>
-            </Card>
-          </View>
+      <View style={styles.scannerContainer}>
+        {isScanning && !scanned && (
+          <BarCodeScanner
+            onBarCodeScanned={handleBarCodeScanned}
+            style={styles.scanner}
+          />
         )}
 
-        {scannedVoucher && (
-          <View style={styles.resultContainer}>
-            <Card style={styles.resultCard}>
-              <View style={styles.resultHeader}>
-                <Ionicons 
-                  name={isValidating ? "hourglass" : "checkmark-circle"} 
-                  size={48} 
-                  color={isValidating ? COLORS.WARNING : COLORS.SUCCESS} 
-                />
-                <Text style={styles.resultTitle}>
-                  {isValidating ? 'Validating...' : 'Voucher Scanned'}
-                </Text>
-              </View>
-              
-              <View style={styles.voucherInfo}>
-                <Text style={styles.voucherLabel}>Student:</Text>
-                <Text style={styles.voucherValue}>{scannedVoucher.studentName}</Text>
-                
-                <Text style={styles.voucherLabel}>Voucher ID:</Text>
-                <Text style={styles.voucherValue}>{scannedVoucher.voucherId}</Text>
-              </View>
-              
-              <View style={styles.actions}>
-                <Button
-                  title="Scan Another"
-                  onPress={() => {
-                    resetScanner();
-                    setShowScanner(true);
-                  }}
-                  variant="outline"
-                  fullWidth
-                  style={styles.actionButton}
-                />
-                
-                <Button
-                  title="Done"
-                  onPress={resetScanner}
-                  fullWidth
-                  style={styles.actionButton}
-                />
-              </View>
-            </Card>
+        {/* Scan Overlay */}
+        <View style={styles.overlay}>
+          <View style={styles.scanArea}>
+            <View style={styles.cornerTL} />
+            <View style={styles.cornerTR} />
+            <View style={styles.cornerBL} />
+            <View style={styles.cornerBR} />
           </View>
-        )}
+          
+          <Text style={styles.scanText}>
+            Position the QR code within the frame
+          </Text>
+        </View>
+
+        {/* Controls */}
+        <View style={styles.controls}>
+          <TouchableOpacity
+            style={styles.controlButton}
+            onPress={resetScanner}
+            disabled={!scanned}
+          >
+            <Ionicons 
+              name="refresh" 
+              size={24} 
+              color={scanned ? COLORS.PRIMARY : COLORS.GRAY_400} 
+            />
+            <Text style={[
+              styles.controlText,
+              { color: scanned ? COLORS.PRIMARY : COLORS.GRAY_400 }
+            ]}>
+              Reset
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.controlButton}
+            onPress={toggleFlashlight}
+          >
+            <Ionicons name="flashlight" size={24} color={COLORS.PRIMARY} />
+            <Text style={styles.controlText}>Flash</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
+      {/* Scan Result Modal */}
       <Modal
-        visible={showScanner}
+        visible={showResult}
+        transparent
         animationType="slide"
-        presentationStyle="fullScreen"
       >
-        <View style={styles.scanner}>
-          <Text style={styles.scannerText}>QR Scanner (Temporarily Disabled)</Text>
+        <View style={styles.modalOverlay}>
+          <Card style={styles.resultCard}>
+            <View style={styles.resultHeader}>
+              <Ionicons name="qr-code" size={32} color={COLORS.PRIMARY} />
+              <Text style={styles.resultTitle}>Voucher Scanned</Text>
+            </View>
+
+            {scanResult && (
+              <View style={styles.resultDetails}>
+                <View style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>Voucher ID:</Text>
+                  <Text style={styles.resultValue}>
+                    {scanResult.voucherId?.split('-')[1] || 'Unknown'}
+                  </Text>
+                </View>
+                
+                <View style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>Child ID:</Text>
+                  <Text style={styles.resultValue}>
+                    {scanResult.childId?.split('-')[1] || 'Unknown'}
+                  </Text>
+                </View>
+                
+                <View style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>Route:</Text>
+                  <Text style={styles.resultValue}>
+                    {scanResult.routeId?.split('-')[1] || 'Unknown'}
+                  </Text>
+                </View>
+                
+                <View style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>Valid From:</Text>
+                  <Text style={styles.resultValue}>
+                    {new Date(scanResult.validFrom).toLocaleDateString()}
+                  </Text>
+                </View>
+                
+                <View style={styles.resultRow}>
+                  <Text style={styles.resultLabel}>Valid To:</Text>
+                  <Text style={styles.resultValue}>
+                    {new Date(scanResult.validTo).toLocaleDateString()}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            <View style={styles.resultActions}>
+              <Button
+                title="Validate"
+                onPress={handleValidateVoucher}
+                loading={isProcessing}
+                disabled={isProcessing}
+                style={styles.validateButton}
+              />
+              
+              <Button
+                title="Reject"
+                onPress={handleRejectVoucher}
+                variant="outline"
+                disabled={isProcessing}
+                style={styles.rejectButton}
+              />
+            </View>
+          </Card>
         </View>
       </Modal>
     </SafeAreaView>
@@ -201,37 +307,31 @@ export const QRScannerScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.BACKGROUND,
+    backgroundColor: COLORS.BLACK,
   },
   
-  content: {
-    flex: 1,
-    padding: SPACING.LG,
-  },
-  
-  welcomeContainer: {
+  permissionContainer: {
     flex: 1,
     justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: SPACING.LG,
   },
   
-  welcomeCard: {
+  permissionCard: {
     alignItems: 'center',
     padding: SPACING.XL,
   },
   
-  iconContainer: {
-    marginBottom: SPACING.LG,
-  },
-  
-  welcomeTitle: {
+  permissionTitle: {
     fontSize: TYPOGRAPHY.FONT_SIZE.XL,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
     color: COLORS.TEXT_PRIMARY,
-    textAlign: 'center',
+    marginTop: SPACING.LG,
     marginBottom: SPACING.MD,
+    textAlign: 'center',
   },
   
-  welcomeText: {
+  permissionText: {
     fontSize: TYPOGRAPHY.FONT_SIZE.SM,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
     color: COLORS.TEXT_SECONDARY,
@@ -240,34 +340,127 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.XL,
   },
   
-  scanButton: {
-    marginBottom: SPACING.LG,
+  permissionButton: {
+    minWidth: 150,
   },
   
-  manualButton: {
-    flexDirection: 'row',
+  scannerContainer: {
+    flex: 1,
+    position: 'relative',
+  },
+  
+  scanner: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
     alignItems: 'center',
   },
   
-  manualButtonText: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
-    color: COLORS.PRIMARY,
-    marginLeft: SPACING.SM,
+  scanArea: {
+    width: SCAN_AREA_SIZE,
+    height: SCAN_AREA_SIZE,
+    position: 'relative',
   },
   
-  resultContainer: {
+  cornerTL: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 30,
+    height: 30,
+    borderTopWidth: 3,
+    borderLeftWidth: 3,
+    borderColor: COLORS.PRIMARY,
+  },
+  
+  cornerTR: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 30,
+    height: 30,
+    borderTopWidth: 3,
+    borderRightWidth: 3,
+    borderColor: COLORS.PRIMARY,
+  },
+  
+  cornerBL: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    width: 30,
+    height: 30,
+    borderBottomWidth: 3,
+    borderLeftWidth: 3,
+    borderColor: COLORS.PRIMARY,
+  },
+  
+  cornerBR: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 30,
+    height: 30,
+    borderBottomWidth: 3,
+    borderRightWidth: 3,
+    borderColor: COLORS.PRIMARY,
+  },
+  
+  scanText: {
+    position: 'absolute',
+    bottom: -60,
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.WHITE,
+    textAlign: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    paddingHorizontal: SPACING.MD,
+    paddingVertical: SPACING.SM,
+    borderRadius: 20,
+  },
+  
+  controls: {
+    position: 'absolute',
+    bottom: 40,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    paddingHorizontal: SPACING.LG,
+  },
+  
+  controlButton: {
+    alignItems: 'center',
+    padding: SPACING.MD,
+  },
+  
+  controlText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XS,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+    color: COLORS.PRIMARY,
+    marginTop: SPACING.XS,
+  },
+  
+  modalOverlay: {
     flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: SPACING.LG,
   },
   
   resultCard: {
-    padding: SPACING.XL,
+    width: '100%',
+    maxWidth: 400,
+    padding: SPACING.LG,
   },
   
   resultHeader: {
     alignItems: 'center',
-    marginBottom: SPACING.XL,
+    marginBottom: SPACING.LG,
   },
   
   resultTitle: {
@@ -277,41 +470,41 @@ const styles = StyleSheet.create({
     marginTop: SPACING.MD,
   },
   
-  voucherInfo: {
-    marginBottom: SPACING.XL,
+  resultDetails: {
+    marginBottom: SPACING.LG,
   },
   
-  voucherLabel: {
+  resultRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: SPACING.SM,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.BORDER,
+  },
+  
+  resultLabel: {
     fontSize: TYPOGRAPHY.FONT_SIZE.SM,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
-  },
-  
-  scanner: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: COLORS.BACKGROUND,
-  },
-  
-  scannerText: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
     color: COLORS.TEXT_SECONDARY,
-    textAlign: 'center',
   },
   
-  voucherValue: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.BASE,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+  resultValue: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
     color: COLORS.TEXT_PRIMARY,
-    marginBottom: SPACING.MD,
   },
   
-  actions: {
+  resultActions: {
+    flexDirection: 'row',
     gap: SPACING.MD,
   },
   
-  actionButton: {
-    marginBottom: 0,
+  validateButton: {
+    flex: 1,
+  },
+  
+  rejectButton: {
+    flex: 1,
   },
 });
