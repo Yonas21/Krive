@@ -1,197 +1,370 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  Alert,
   ScrollView,
-  Modal,
+  TouchableOpacity,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { Header } from '../../components/common/Header';
-import { PaymentMethodSelector } from '../../components/payment/PaymentMethodSelector';
+import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
-import { Card } from '../../components/common/Card';
-import { paymentService } from '../../services/paymentService';
-import { useVoucherStore } from '../../store';
+import { usePaymentStore, useVoucherStore } from '../../store';
 import { COLORS, TYPOGRAPHY, SPACING } from '../../constants';
-import { PaymentMethod, PaymentRequest } from '../../types';
+import { Payment } from '../../types';
 
-interface PaymentScreenProps {
-  route: {
-    params: {
-      productId: string;
-      productName: string;
-      amount: number;
-      childId: string;
-    };
-  };
-  navigation: any;
-}
-
-export const PaymentScreen: React.FC<PaymentScreenProps> = ({ route, navigation }) => {
-  const { productId, productName, amount, childId } = route.params;
-  const { createVoucher } = useVoucherStore();
-  
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
-  const [selectedMethod, setSelectedMethod] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
+export const PaymentScreen: React.FC = () => {
+  const { payments, fetchPayments, isLoading } = usePaymentStore();
+  const { vouchers } = useVoucherStore();
+  const [refreshing, setRefreshing] = useState(false);
+  const [selectedFilter, setSelectedFilter] = useState<'all' | 'completed' | 'pending' | 'failed'>('all');
 
   useEffect(() => {
-    loadPaymentMethods();
+    loadData();
   }, []);
 
-  const loadPaymentMethods = async () => {
+  const loadData = async () => {
     try {
-      const methods = await paymentService.getPaymentMethods();
-      setPaymentMethods(methods);
+      await fetchPayments();
     } catch (error) {
-      Alert.alert('Error', 'Failed to load payment methods. Please try again.');
+      console.error('Error loading payments data:', error);
     }
   };
 
-  const handlePayment = async () => {
-    if (!selectedMethod) {
-      Alert.alert('Error', 'Please select a payment method.');
-      return;
-    }
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await loadData();
+    setRefreshing(false);
+  };
 
-    setIsProcessing(true);
-
-    try {
-      const paymentRequest: PaymentRequest = {
-        method: selectedMethod as any,
-        amount,
-        currency: 'ETB',
-        description: `Voucher purchase: ${productName}`,
-        metadata: {
-          productId,
-          childId,
-        },
-      };
-
-      const result = await paymentService.processPayment(paymentRequest);
-
-      if (result.success) {
-        // Create voucher after successful payment
-        await createVoucher({
-          productId,
-          childId,
-          paymentTransactionId: result.transactionId,
-        });
-
-        setShowSuccessModal(true);
-      } else {
-        Alert.alert('Payment Failed', result.error || 'Payment processing failed. Please try again.');
-      }
-    } catch (error) {
-      Alert.alert('Error', 'Payment processing failed. Please try again.');
-    } finally {
-      setIsProcessing(false);
+  const getFilteredPayments = () => {
+    switch (selectedFilter) {
+      case 'completed':
+        return payments.filter(p => p.status === 'completed');
+      case 'pending':
+        return payments.filter(p => p.status === 'pending');
+      case 'failed':
+        return payments.filter(p => p.status === 'failed');
+      default:
+        return payments;
     }
   };
 
-  const handleSuccess = () => {
-    setShowSuccessModal(false);
-    navigation.navigate('ParentDashboard');
+  const getVoucherInfo = (voucherId: string) => {
+    const voucher = vouchers.find(v => v.voucherId === voucherId);
+    return voucher;
   };
 
-  const formatCurrency = (value: number) => {
-    return `ETB ${value.toFixed(2)}`;
+  const getPaymentMethodIcon = (method: Payment['method']) => {
+    switch (method) {
+      case 'telebirr':
+        return 'phone-portrait';
+      case 'm_pesa':
+        return 'phone-portrait';
+      case 'card':
+        return 'card';
+      case 'bank_transfer':
+        return 'business';
+      default:
+        return 'card';
+    }
   };
+
+  const getPaymentStatusColor = (status: Payment['status']) => {
+    switch (status) {
+      case 'completed':
+        return COLORS.SUCCESS;
+      case 'pending':
+        return COLORS.WARNING;
+      case 'failed':
+        return COLORS.ERROR;
+      case 'refunded':
+        return COLORS.GRAY_500;
+      default:
+        return COLORS.GRAY_500;
+    }
+  };
+
+  const getPaymentStatusText = (status: Payment['status']) => {
+    switch (status) {
+      case 'completed':
+        return 'Completed';
+      case 'pending':
+        return 'Pending';
+      case 'failed':
+        return 'Failed';
+      case 'refunded':
+        return 'Refunded';
+      default:
+        return 'Unknown';
+    }
+  };
+
+  const formatDate = (date: Date) => {
+    return date.toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
+  const formatCurrency = (amount: number) => {
+    return `ETB ${amount.toLocaleString()}`;
+  };
+
+  const getTotalAmount = () => {
+    return payments.reduce((sum, payment) => sum + payment.amount, 0);
+  };
+
+  const getCompletedAmount = () => {
+    return payments
+      .filter(p => p.status === 'completed')
+      .reduce((sum, payment) => sum + payment.amount, 0);
+  };
+
+  const filteredPayments = getFilteredPayments();
 
   if (isLoading) {
-    return <LoadingSpinner fullScreen text="Loading payment methods..." />;
+    return <LoadingSpinner fullScreen text="Loading payments..." />;
   }
 
   return (
     <SafeAreaView style={styles.container}>
       <Header 
-        title="Payment" 
-        subtitle="Complete your purchase"
-        showBack
-        onBackPress={() => navigation.goBack()}
+        title="Payment History" 
+        subtitle={`${payments.length} transactions`}
+        rightIcon="add"
+        onRightPress={() => {/* Navigate to new payment */}}
       />
       
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-        <View style={styles.content}>
-          {/* Order Summary */}
-          <Card style={styles.summaryCard}>
-            <Text style={styles.summaryTitle}>Order Summary</Text>
-            
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Product:</Text>
-              <Text style={styles.summaryValue}>{productName}</Text>
-            </View>
-            
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Amount:</Text>
-              <Text style={styles.summaryValue}>{formatCurrency(amount)}</Text>
-            </View>
-            
-            <View style={styles.divider} />
-            
-            <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>Total:</Text>
-              <Text style={styles.totalValue}>{formatCurrency(amount)}</Text>
-            </View>
-          </Card>
-
-          {/* Payment Methods */}
-          <View style={styles.paymentSection}>
-            <PaymentMethodSelector
-              methods={paymentMethods}
-              selectedMethod={selectedMethod}
-              onSelectMethod={setSelectedMethod}
-              amount={amount}
-            />
-          </View>
-
-          {/* Payment Button */}
-          <View style={styles.buttonContainer}>
-            <Button
-              title={isProcessing ? "Processing Payment..." : "Pay Now"}
-              onPress={handlePayment}
-              disabled={!selectedMethod || isProcessing}
-              loading={isProcessing}
-              fullWidth
-              size="large"
-            />
-          </View>
-        </View>
-      </ScrollView>
-
-      {/* Success Modal */}
-      <Modal
-        visible={showSuccessModal}
-        transparent
-        animationType="fade"
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
+        showsVerticalScrollIndicator={false}
       >
-        <View style={styles.modalOverlay}>
-          <Card style={styles.successCard}>
-            <View style={styles.successIcon}>
-              <Ionicons name="checkmark-circle" size={64} color={COLORS.SUCCESS} />
+        {/* Payment Summary */}
+        <View style={styles.summaryContainer}>
+          <Card style={styles.summaryCard}>
+            <Text style={styles.summaryTitle}>Payment Summary</Text>
+            <View style={styles.summaryStats}>
+              <View style={styles.summaryStat}>
+                <Text style={styles.summaryValue}>{formatCurrency(getTotalAmount())}</Text>
+                <Text style={styles.summaryLabel}>Total Spent</Text>
+              </View>
+              <View style={styles.summaryStat}>
+                <Text style={styles.summaryValue}>{formatCurrency(getCompletedAmount())}</Text>
+                <Text style={styles.summaryLabel}>Completed</Text>
+              </View>
+              <View style={styles.summaryStat}>
+                <Text style={styles.summaryValue}>{payments.length}</Text>
+                <Text style={styles.summaryLabel}>Transactions</Text>
+              </View>
             </View>
-            
-            <Text style={styles.successTitle}>Payment Successful!</Text>
-            <Text style={styles.successMessage}>
-              Your voucher has been purchased successfully. You can now use it for transport.
-            </Text>
-            
-            <Button
-              title="Continue"
-              onPress={handleSuccess}
-              fullWidth
-              style={styles.successButton}
-            />
           </Card>
         </View>
-      </Modal>
+
+        {/* Filter Tabs */}
+        <View style={styles.filterContainer}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            {[
+              { key: 'all', label: 'All', count: payments.length },
+              { key: 'completed', label: 'Completed', count: payments.filter(p => p.status === 'completed').length },
+              { key: 'pending', label: 'Pending', count: payments.filter(p => p.status === 'pending').length },
+              { key: 'failed', label: 'Failed', count: payments.filter(p => p.status === 'failed').length },
+            ].map((filter) => (
+              <TouchableOpacity
+                key={filter.key}
+                style={[
+                  styles.filterTab,
+                  selectedFilter === filter.key && styles.filterTabActive
+                ]}
+                onPress={() => setSelectedFilter(filter.key as any)}
+              >
+                <Text style={[
+                  styles.filterTabText,
+                  selectedFilter === filter.key && styles.filterTabTextActive
+                ]}>
+                  {filter.label}
+                </Text>
+                <View style={[
+                  styles.filterCount,
+                  selectedFilter === filter.key && styles.filterCountActive
+                ]}>
+                  <Text style={[
+                    styles.filterCountText,
+                    selectedFilter === filter.key && styles.filterCountTextActive
+                  ]}>
+                    {filter.count}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+
+        {filteredPayments.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <Card style={styles.emptyCard}>
+              <Ionicons name="card-outline" size={64} color={COLORS.GRAY_400} />
+              <Text style={styles.emptyTitle}>No Payments Found</Text>
+              <Text style={styles.emptySubtitle}>
+                {selectedFilter === 'all' 
+                  ? 'You haven\'t made any payments yet'
+                  : `No ${selectedFilter} payments found`
+                }
+              </Text>
+              {selectedFilter === 'all' && (
+                <Button
+                  title="Make Payment"
+                  onPress={() => {/* Navigate to new payment */}}
+                  style={styles.payButton}
+                />
+              )}
+            </Card>
+          </View>
+        ) : (
+          <View style={styles.content}>
+            {filteredPayments.map((payment) => {
+              const voucher = getVoucherInfo(payment.voucherId);
+              
+              return (
+                <Card key={payment.paymentId} style={styles.paymentCard}>
+                  <View style={styles.paymentHeader}>
+                    <View style={styles.paymentInfo}>
+                      <View style={styles.paymentMethod}>
+                        <Ionicons 
+                          name={getPaymentMethodIcon(payment.method) as any}
+                          size={20} 
+                          color={COLORS.PRIMARY} 
+                        />
+                        <Text style={styles.paymentMethodText}>
+                          {payment.method.toUpperCase()}
+                        </Text>
+                      </View>
+                      <Text style={styles.paymentAmount}>
+                        {formatCurrency(payment.amount)}
+                      </Text>
+                    </View>
+                    <View style={styles.paymentStatus}>
+                      <View style={[
+                        styles.statusDot,
+                        { backgroundColor: getPaymentStatusColor(payment.status) }
+                      ]} />
+                      <Text style={[
+                        styles.statusText,
+                        { color: getPaymentStatusColor(payment.status) }
+                      ]}>
+                        {getPaymentStatusText(payment.status)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.paymentDetails}>
+                    <View style={styles.detailRow}>
+                      <View style={styles.detailItem}>
+                        <Ionicons name="card" size={16} color={COLORS.TEXT_SECONDARY} />
+                        <Text style={styles.detailLabel}>Voucher:</Text>
+                        <Text style={styles.detailValue}>
+                          {voucher ? `Voucher ${voucher.voucherId.split('-')[1]}` : 'Unknown'}
+                        </Text>
+                      </View>
+                      <View style={styles.detailItem}>
+                        <Ionicons name="time" size={16} color={COLORS.TEXT_SECONDARY} />
+                        <Text style={styles.detailLabel}>Date:</Text>
+                        <Text style={styles.detailValue}>{formatDate(payment.createdAt)}</Text>
+                      </View>
+                    </View>
+                    
+                    <View style={styles.detailRow}>
+                      <View style={styles.detailItem}>
+                        <Ionicons name="document" size={16} color={COLORS.TEXT_SECONDARY} />
+                        <Text style={styles.detailLabel}>Ref:</Text>
+                        <Text style={styles.detailValue}>{payment.providerRef}</Text>
+                      </View>
+                      {payment.metadata?.phone && (
+                        <View style={styles.detailItem}>
+                          <Ionicons name="call" size={16} color={COLORS.TEXT_SECONDARY} />
+                          <Text style={styles.detailLabel}>Phone:</Text>
+                          <Text style={styles.detailValue}>{payment.metadata.phone}</Text>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+
+                  <View style={styles.paymentActions}>
+                    {payment.status === 'pending' && (
+                      <>
+                        <Button
+                          title="Retry Payment"
+                          onPress={() => {/* Retry payment */}}
+                          variant="outline"
+                          size="small"
+                          style={styles.actionButton}
+                        />
+                        <Button
+                          title="Cancel"
+                          onPress={() => {/* Cancel payment */}}
+                          variant="ghost"
+                          size="small"
+                          style={styles.actionButton}
+                        />
+                      </>
+                    )}
+                    
+                    {payment.status === 'completed' && (
+                      <>
+                        <Button
+                          title="View Receipt"
+                          onPress={() => {/* View receipt */}}
+                          variant="outline"
+                          size="small"
+                          style={styles.actionButton}
+                        />
+                        <Button
+                          title="Download"
+                          onPress={() => {/* Download receipt */}}
+                          variant="ghost"
+                          size="small"
+                          style={styles.actionButton}
+                        />
+                      </>
+                    )}
+                    
+                    {payment.status === 'failed' && (
+                      <>
+                        <Button
+                          title="Try Again"
+                          onPress={() => {/* Try again */}}
+                          variant="outline"
+                          size="small"
+                          style={styles.actionButton}
+                        />
+                        <Button
+                          title="Contact Support"
+                          onPress={() => {/* Contact support */}}
+                          variant="ghost"
+                          size="small"
+                          style={styles.actionButton}
+                        />
+                      </>
+                    )}
+                  </View>
+                </Card>
+              );
+            })}
+          </View>
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 };
@@ -206,12 +379,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   
-  content: {
-    padding: SPACING.LG,
+  scrollContent: {
+    paddingBottom: SPACING.XL,
+  },
+  
+  summaryContainer: {
+    paddingHorizontal: SPACING.LG,
+    paddingTop: SPACING.MD,
   },
   
   summaryCard: {
-    marginBottom: SPACING.XL,
     padding: SPACING.LG,
   },
   
@@ -222,11 +399,20 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.LG,
   },
   
-  summaryRow: {
+  summaryStats: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'space-around',
+  },
+  
+  summaryStat: {
     alignItems: 'center',
-    marginBottom: SPACING.MD,
+  },
+  
+  summaryValue: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.PRIMARY,
+    marginBottom: SPACING.XS,
   },
   
   summaryLabel: {
@@ -235,71 +421,78 @@ const styles = StyleSheet.create({
     color: COLORS.TEXT_SECONDARY,
   },
   
-  summaryValue: {
+  filterContainer: {
+    paddingHorizontal: SPACING.LG,
+    paddingVertical: SPACING.MD,
+  },
+  
+  filterTab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: SPACING.MD,
+    paddingVertical: SPACING.SM,
+    marginRight: SPACING.SM,
+    borderRadius: 20,
+    backgroundColor: COLORS.GRAY_100,
+  },
+  
+  filterTabActive: {
+    backgroundColor: COLORS.PRIMARY,
+  },
+  
+  filterTabText: {
     fontSize: TYPOGRAPHY.FONT_SIZE.SM,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
-    color: COLORS.TEXT_PRIMARY,
+    color: COLORS.TEXT_SECONDARY,
+    marginRight: SPACING.XS,
   },
   
-  divider: {
-    height: 1,
-    backgroundColor: COLORS.BORDER,
-    marginVertical: SPACING.MD,
+  filterTabTextActive: {
+    color: COLORS.WHITE,
   },
   
-  totalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  filterCount: {
+    backgroundColor: COLORS.GRAY_200,
+    borderRadius: 10,
+    paddingHorizontal: SPACING.XS,
+    paddingVertical: 2,
   },
   
-  totalLabel: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
+  filterCountActive: {
+    backgroundColor: COLORS.WHITE + '40',
+  },
+  
+  filterCountText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XS,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
-    color: COLORS.TEXT_PRIMARY,
+    color: COLORS.TEXT_SECONDARY,
   },
   
-  totalValue: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.XL,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
-    color: COLORS.PRIMARY,
+  filterCountTextActive: {
+    color: COLORS.WHITE,
   },
   
-  paymentSection: {
-    marginBottom: SPACING.XL,
-  },
-  
-  buttonContainer: {
-    marginTop: SPACING.LG,
-  },
-  
-  modalOverlay: {
+  emptyContainer: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: SPACING.LG,
+    paddingHorizontal: SPACING.LG,
   },
   
-  successCard: {
-    padding: SPACING.XL,
+  emptyCard: {
     alignItems: 'center',
-    maxWidth: 300,
+    padding: SPACING.XL,
   },
   
-  successIcon: {
-    marginBottom: SPACING.LG,
-  },
-  
-  successTitle: {
+  emptyTitle: {
     fontSize: TYPOGRAPHY.FONT_SIZE.XL,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
     color: COLORS.TEXT_PRIMARY,
-    textAlign: 'center',
+    marginTop: SPACING.LG,
     marginBottom: SPACING.MD,
   },
   
-  successMessage: {
+  emptySubtitle: {
     fontSize: TYPOGRAPHY.FONT_SIZE.SM,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
     color: COLORS.TEXT_SECONDARY,
@@ -308,7 +501,103 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.XL,
   },
   
-  successButton: {
-    marginTop: 0,
+  payButton: {
+    minWidth: 120,
+  },
+  
+  content: {
+    paddingHorizontal: SPACING.LG,
+    paddingTop: SPACING.MD,
+  },
+  
+  paymentCard: {
+    marginBottom: SPACING.LG,
+    padding: SPACING.LG,
+  },
+  
+  paymentHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: SPACING.LG,
+  },
+  
+  paymentInfo: {
+    flex: 1,
+  },
+  
+  paymentMethod: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: SPACING.XS,
+  },
+  
+  paymentMethodText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+    color: COLORS.PRIMARY,
+    marginLeft: SPACING.SM,
+  },
+  
+  paymentAmount: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XL,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_PRIMARY,
+  },
+  
+  paymentStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginRight: SPACING.SM,
+  },
+  
+  statusText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+  },
+  
+  paymentDetails: {
+    marginBottom: SPACING.LG,
+  },
+  
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.MD,
+  },
+  
+  detailItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  
+  detailLabel: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.TEXT_SECONDARY,
+    marginLeft: SPACING.SM,
+    marginRight: SPACING.XS,
+  },
+  
+  detailValue: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+    color: COLORS.TEXT_PRIMARY,
+  },
+  
+  paymentActions: {
+    flexDirection: 'row',
+    gap: SPACING.SM,
+  },
+  
+  actionButton: {
+    flex: 1,
   },
 });
