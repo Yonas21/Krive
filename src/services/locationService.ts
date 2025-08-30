@@ -5,63 +5,78 @@ export interface LocationData {
   latitude: number;
   longitude: number;
   accuracy: number;
-  timestamp: number;
-  heading?: number;
+  altitude?: number;
   speed?: number;
+  heading?: number;
+  timestamp: number;
 }
 
 export interface Geofence {
   id: string;
+  name: string;
   latitude: number;
   longitude: number;
-  radius: number; // in meters
-  name: string;
-  type: 'pickup' | 'dropoff' | 'school' | 'home';
+  radius: number;
+  type: 'school' | 'pickup' | 'dropoff' | 'custom';
+  isActive: boolean;
 }
 
-export interface GeofenceEvent {
-  geofenceId: string;
-  type: 'enter' | 'exit';
+export interface LocationEvent {
+  type: 'location_update' | 'geofence_enter' | 'geofence_exit' | 'speed_alert' | 'route_deviation';
+  data: LocationData | Geofence | any;
   timestamp: number;
-  location: LocationData;
 }
 
-export class LocationService {
-  private static instance: LocationService;
+export interface RouteDeviation {
+  expectedRoute: string;
+  currentLocation: LocationData;
+  deviationDistance: number;
+  timestamp: number;
+}
+
+class LocationService {
   private locationSubscription: Location.LocationSubscription | null = null;
   private geofences: Geofence[] = [];
-  private isTracking = false;
-  private lastLocation: LocationData | null = null;
-  private onLocationUpdate: ((location: LocationData) => void) | null = null;
-  private onGeofenceEvent: ((event: GeofenceEvent) => void) | null = null;
+  private isTracking: boolean = false;
+  private locationHistory: LocationData[] = [];
+  private eventListeners: ((event: LocationEvent) => void)[] = [];
+  private currentRoute: string | null = null;
+  private expectedRoute: any = null;
 
-  private constructor() {}
-
-  static getInstance(): LocationService {
-    if (!LocationService.instance) {
-      LocationService.instance = new LocationService();
-    }
-    return LocationService.instance;
-  }
+  // Location tracking configuration
+  private readonly LOCATION_ACCURACY = Location.Accuracy.High;
+  private readonly LOCATION_DISTANCE_FILTER = 10; // meters
+  private readonly LOCATION_INTERVAL = 10000; // 10 seconds
+  private readonly MAX_HISTORY_SIZE = 1000;
+  private readonly GEOFENCE_RADIUS = 100; // meters
 
   async initialize(): Promise<boolean> {
     try {
-      // Request permissions
       const { status } = await Location.requestForegroundPermissionsAsync();
-      
       if (status !== 'granted') {
         console.error('Location permission denied');
         return false;
       }
 
-      // Request background permissions for iOS
+      // Enable background location updates
       if (Platform.OS === 'ios') {
-        const { status: backgroundStatus } = await Location.requestBackgroundPermissionsAsync();
-        if (backgroundStatus !== 'granted') {
+        const backgroundStatus = await Location.requestBackgroundPermissionsAsync();
+        if (backgroundStatus.status !== 'granted') {
           console.warn('Background location permission denied');
         }
       }
 
+      // Configure location services
+      await Location.setGoogleApiKey('YOUR_GOOGLE_MAPS_API_KEY'); // Replace with actual API key
+      
+      // Enable location services
+      const isEnabled = await Location.hasServicesEnabledAsync();
+      if (!isEnabled) {
+        console.error('Location services are disabled');
+        return false;
+      }
+
+      console.log('Location service initialized successfully');
       return true;
     } catch (error) {
       console.error('Error initializing location service:', error);
@@ -69,58 +84,81 @@ export class LocationService {
     }
   }
 
+  async getCurrentLocation(): Promise<LocationData | null> {
+    try {
+      const location = await Location.getCurrentPositionAsync({
+        accuracy: this.LOCATION_ACCURACY,
+        timeInterval: 5000,
+        distanceInterval: 5,
+      });
+
+      const locationData: LocationData = {
+        latitude: location.coords.latitude,
+        longitude: location.coords.longitude,
+        accuracy: location.coords.accuracy,
+        altitude: location.coords.altitude || undefined,
+        speed: location.coords.speed || undefined,
+        heading: location.coords.heading || undefined,
+        timestamp: location.timestamp,
+      };
+
+      this.addToHistory(locationData);
+      return locationData;
+    } catch (error) {
+      console.error('Error getting current location:', error);
+      return null;
+    }
+  }
+
   async startLocationTracking(
     onLocationUpdate?: (location: LocationData) => void,
-    onGeofenceEvent?: (event: GeofenceEvent) => void
-  ): Promise<void> {
+    onGeofenceEvent?: (event: LocationEvent) => void
+  ): Promise<boolean> {
     if (this.isTracking) {
-      return;
+      console.warn('Location tracking is already active');
+      return true;
     }
 
     try {
-      this.onLocationUpdate = onLocationUpdate || null;
-      this.onGeofenceEvent = onGeofenceEvent || null;
-
-      // Get current location first
-      const currentLocation = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
-
-      this.lastLocation = {
-        latitude: currentLocation.coords.latitude,
-        longitude: currentLocation.coords.longitude,
-        accuracy: currentLocation.coords.accuracy || 0,
-        timestamp: currentLocation.timestamp,
-        heading: currentLocation.coords.heading || undefined,
-        speed: currentLocation.coords.speed || undefined,
-      };
-
-      // Start location updates
       this.locationSubscription = await Location.watchPositionAsync(
         {
-          accuracy: Location.Accuracy.High,
-          timeInterval: 10000, // Update every 10 seconds
-          distanceInterval: 10, // Update every 10 meters
+          accuracy: this.LOCATION_ACCURACY,
+          timeInterval: this.LOCATION_INTERVAL,
+          distanceInterval: this.LOCATION_DISTANCE_FILTER,
+          showsBackgroundLocationIndicator: true,
         },
         (location) => {
           const locationData: LocationData = {
             latitude: location.coords.latitude,
             longitude: location.coords.longitude,
-            accuracy: location.coords.accuracy || 0,
-            timestamp: location.timestamp,
-            heading: location.coords.heading || undefined,
+            accuracy: location.coords.accuracy,
+            altitude: location.coords.altitude || undefined,
             speed: location.coords.speed || undefined,
+            heading: location.coords.heading || undefined,
+            timestamp: location.timestamp,
           };
 
-          this.lastLocation = locationData;
-          this.onLocationUpdate?.(locationData);
+          this.addToHistory(locationData);
           this.checkGeofences(locationData);
+          this.checkRouteDeviation(locationData);
+
+          // Emit location update event
+          this.emitEvent({
+            type: 'location_update',
+            data: locationData,
+            timestamp: Date.now(),
+          });
+
+          onLocationUpdate?.(locationData);
         }
       );
 
       this.isTracking = true;
+      console.log('Location tracking started');
+      return true;
     } catch (error) {
       console.error('Error starting location tracking:', error);
+      return false;
     }
   }
 
@@ -130,44 +168,34 @@ export class LocationService {
       this.locationSubscription = null;
     }
     this.isTracking = false;
-    this.onLocationUpdate = null;
-    this.onGeofenceEvent = null;
-  }
-
-  async getCurrentLocation(): Promise<LocationData | null> {
-    try {
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
-
-      return {
-        latitude: location.coords.latitude,
-        longitude: location.coords.longitude,
-        accuracy: location.coords.accuracy || 0,
-        timestamp: location.timestamp,
-        heading: location.coords.heading || undefined,
-        speed: location.coords.speed || undefined,
-      };
-    } catch (error) {
-      console.error('Error getting current location:', error);
-      return null;
-    }
+    console.log('Location tracking stopped');
   }
 
   addGeofence(geofence: Geofence): void {
-    this.geofences.push(geofence);
+    const existingIndex = this.geofences.findIndex(g => g.id === geofence.id);
+    if (existingIndex >= 0) {
+      this.geofences[existingIndex] = geofence;
+    } else {
+      this.geofences.push(geofence);
+    }
+    console.log(`Geofence added: ${geofence.name}`);
   }
 
   removeGeofence(geofenceId: string): void {
     this.geofences = this.geofences.filter(g => g.id !== geofenceId);
+    console.log(`Geofence removed: ${geofenceId}`);
   }
 
-  clearGeofences(): void {
-    this.geofences = [];
+  setCurrentRoute(routeId: string, routeData?: any): void {
+    this.currentRoute = routeId;
+    this.expectedRoute = routeData;
+    console.log(`Current route set: ${routeId}`);
   }
 
   private checkGeofences(location: LocationData): void {
     this.geofences.forEach(geofence => {
+      if (!geofence.isActive) return;
+
       const distance = this.calculateDistance(
         location.latitude,
         location.longitude,
@@ -175,80 +203,149 @@ export class LocationService {
         geofence.longitude
       );
 
-      // Check if user entered or exited the geofence
-      const wasInside = this.isLocationInsideGeofence(this.lastLocation, geofence);
       const isInside = distance <= geofence.radius;
+      const wasInside = this.isLocationInGeofence(location, geofence);
 
-      if (!wasInside && isInside) {
+      if (isInside && !wasInside) {
         // Entered geofence
-        this.onGeofenceEvent?.({
-          geofenceId: geofence.id,
-          type: 'enter',
+        this.emitEvent({
+          type: 'geofence_enter',
+          data: geofence,
           timestamp: Date.now(),
-          location,
         });
-      } else if (wasInside && !isInside) {
+      } else if (!isInside && wasInside) {
         // Exited geofence
-        this.onGeofenceEvent?.({
-          geofenceId: geofence.id,
-          type: 'exit',
+        this.emitEvent({
+          type: 'geofence_exit',
+          data: geofence,
           timestamp: Date.now(),
-          location,
         });
       }
     });
   }
 
-  private isLocationInsideGeofence(location: LocationData | null, geofence: Geofence): boolean {
-    if (!location) return false;
+  private checkRouteDeviation(location: LocationData): void {
+    if (!this.expectedRoute || !this.currentRoute) return;
+
+    // Check if current location deviates significantly from expected route
+    const deviationDistance = this.calculateRouteDeviation(location, this.expectedRoute);
     
-    const distance = this.calculateDistance(
-      location.latitude,
-      location.longitude,
-      geofence.latitude,
-      geofence.longitude
-    );
-    
-    return distance <= geofence.radius;
+    if (deviationDistance > 200) { // 200 meters deviation threshold
+      const deviation: RouteDeviation = {
+        expectedRoute: this.currentRoute,
+        currentLocation: location,
+        deviationDistance,
+        timestamp: Date.now(),
+      };
+
+      this.emitEvent({
+        type: 'route_deviation',
+        data: deviation,
+        timestamp: Date.now(),
+      });
+    }
   }
 
-  private calculateDistance(
-    lat1: number,
-    lon1: number,
-    lat2: number,
-    lon2: number
-  ): number {
+  private calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
     const R = 6371e3; // Earth's radius in meters
     const φ1 = (lat1 * Math.PI) / 180;
     const φ2 = (lat2 * Math.PI) / 180;
     const Δφ = ((lat2 - lat1) * Math.PI) / 180;
     const Δλ = ((lon2 - lon1) * Math.PI) / 180;
 
-    const a =
-      Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
-      Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+    const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+              Math.cos(φ1) * Math.cos(φ2) *
+              Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
     return R * c;
   }
 
+  private isLocationInGeofence(location: LocationData, geofence: Geofence): boolean {
+    const distance = this.calculateDistance(
+      location.latitude,
+      location.longitude,
+      geofence.latitude,
+      geofence.longitude
+    );
+    return distance <= geofence.radius;
+  }
+
+  private calculateRouteDeviation(location: LocationData, route: any): number {
+    // Simplified route deviation calculation
+    // In a real implementation, this would check against the actual route path
+    if (!route.stops || route.stops.length === 0) return 0;
+
+    let minDistance = Infinity;
+    route.stops.forEach((stop: any) => {
+      const distance = this.calculateDistance(
+        location.latitude,
+        location.longitude,
+        stop.lat,
+        stop.lng
+      );
+      if (distance < minDistance) {
+        minDistance = distance;
+      }
+    });
+
+    return minDistance;
+  }
+
+  private addToHistory(location: LocationData): void {
+    this.locationHistory.push(location);
+    
+    // Keep only the last MAX_HISTORY_SIZE locations
+    if (this.locationHistory.length > this.MAX_HISTORY_SIZE) {
+      this.locationHistory = this.locationHistory.slice(-this.MAX_HISTORY_SIZE);
+    }
+  }
+
+  addEventListener(listener: (event: LocationEvent) => void): void {
+    this.eventListeners.push(listener);
+  }
+
+  removeEventListener(listener: (event: LocationEvent) => void): void {
+    this.eventListeners = this.eventListeners.filter(l => l !== listener);
+  }
+
+  private emitEvent(event: LocationEvent): void {
+    this.eventListeners.forEach(listener => {
+      try {
+        listener(event);
+      } catch (error) {
+        console.error('Error in location event listener:', error);
+      }
+    });
+  }
+
+  getLocationHistory(): LocationData[] {
+    return [...this.locationHistory];
+  }
+
+  getGeofences(): Geofence[] {
+    return [...this.geofences];
+  }
+
+  isTrackingActive(): boolean {
+    return this.isTracking;
+  }
+
   async getAddressFromCoordinates(latitude: number, longitude: number): Promise<string> {
     try {
-      const reverseGeocode = await Location.reverseGeocodeAsync({
+      const result = await Location.reverseGeocodeAsync({
         latitude,
         longitude,
       });
 
-      if (reverseGeocode.length > 0) {
-        const address = reverseGeocode[0];
+      if (result.length > 0) {
+        const address = result[0];
         return [
           address.street,
+          address.district,
           address.city,
           address.region,
-          address.country,
-        ]
-          .filter(Boolean)
-          .join(', ');
+        ].filter(Boolean).join(', ');
       }
 
       return 'Unknown location';
@@ -260,12 +357,12 @@ export class LocationService {
 
   async getCoordinatesFromAddress(address: string): Promise<{ latitude: number; longitude: number } | null> {
     try {
-      const geocode = await Location.geocodeAsync(address);
-
-      if (geocode.length > 0) {
+      const result = await Location.geocodeAsync(address);
+      
+      if (result.length > 0) {
         return {
-          latitude: geocode[0].latitude,
-          longitude: geocode[0].longitude,
+          latitude: result[0].latitude,
+          longitude: result[0].longitude,
         };
       }
 
@@ -276,31 +373,25 @@ export class LocationService {
     }
   }
 
-  getLastLocation(): LocationData | null {
-    return this.lastLocation;
+  // Utility methods for route optimization
+  calculateETA(from: LocationData, to: { latitude: number; longitude: number }, speed: number = 30): number {
+    const distance = this.calculateDistance(from.latitude, from.longitude, to.latitude, to.longitude);
+    const timeInSeconds = distance / (speed * 1000 / 3600); // Convert speed from km/h to m/s
+    return Math.round(timeInSeconds / 60); // Return in minutes
   }
 
-  isTrackingActive(): boolean {
-    return this.isTracking;
-  }
+  calculateRouteDistance(route: any): number {
+    if (!route.stops || route.stops.length < 2) return 0;
 
-  getGeofences(): Geofence[] {
-    return [...this.geofences];
-  }
+    let totalDistance = 0;
+    for (let i = 0; i < route.stops.length - 1; i++) {
+      const current = route.stops[i];
+      const next = route.stops[i + 1];
+      totalDistance += this.calculateDistance(current.lat, current.lng, next.lat, next.lng);
+    }
 
-  // Mock method for testing
-  async simulateLocationUpdate(latitude: number, longitude: number): Promise<void> {
-    const mockLocation: LocationData = {
-      latitude,
-      longitude,
-      accuracy: 5,
-      timestamp: Date.now(),
-    };
-
-    this.lastLocation = mockLocation;
-    this.onLocationUpdate?.(mockLocation);
-    this.checkGeofences(mockLocation);
+    return totalDistance;
   }
 }
 
-export const locationService = LocationService.getInstance();
+export const locationService = new LocationService();
