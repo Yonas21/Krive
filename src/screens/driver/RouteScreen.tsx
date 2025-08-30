@@ -1,32 +1,39 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Alert,
-  Modal,
+  RefreshControl,
+  Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import MapView, { Marker, Polyline } from 'react-native-maps';
 
 import { Header } from '../../components/common/Header';
-// import { RouteMap } from '../../components/maps/RouteMap';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
-import { useRouteStore } from '../../store';
-import { locationService, LocationData, Geofence } from '../../services/locationService';
+import { useRouteStore, useAuthStore } from '../../store';
 import { COLORS, TYPOGRAPHY, SPACING } from '../../constants';
+import { Route, Stop } from '../../types';
+
+const { width } = Dimensions.get('window');
 
 export const RouteScreen: React.FC = () => {
-  const { routes, fetchRoutes, currentSession, startSession, endSession, isLoading } = useRouteStore();
-  const [currentLocation, setCurrentLocation] = useState<LocationData | null>(null);
-  const [geofences, setGeofences] = useState<Geofence[]>([]);
-  const [selectedRoute, setSelectedRoute] = useState<any>(null);
-  const [showRouteDetails, setShowRouteDetails] = useState(false);
-  const [isLocationTracking, setIsLocationTracking] = useState(false);
+  const { user } = useAuthStore();
+  const { routes, fetchRoutes, isLoading } = useRouteStore();
+  const [refreshing, setRefreshing] = useState(false);
+  const [selectedRoute, setSelectedRoute] = useState<Route | null>(null);
+  const [selectedStop, setSelectedStop] = useState<Stop | null>(null);
+  const [mapRegion, setMapRegion] = useState({
+    latitude: 9.0054, // Addis Ababa center
+    longitude: 38.7636,
+    latitudeDelta: 0.1,
+    longitudeDelta: 0.1,
+  });
 
   useEffect(() => {
     loadData();
@@ -35,110 +42,82 @@ export const RouteScreen: React.FC = () => {
   const loadData = async () => {
     try {
       await fetchRoutes();
-      await initializeLocation();
-    } catch (error) {
-      console.error('Error loading route data:', error);
-    }
-  };
-
-  const initializeLocation = async () => {
-    try {
-      const hasPermission = await locationService.initialize();
-      if (hasPermission) {
-        const location = await locationService.getCurrentLocation();
-        setCurrentLocation(location);
-        
-        // Add geofences for schools and pickup points
-        const mockGeofences: Geofence[] = [
-          {
-            id: 'school-1',
-            name: 'Addis Ababa School',
-            latitude: 9.145,
-            longitude: 40.4897,
-            radius: 200,
-            type: 'school',
-          },
-          {
-            id: 'pickup-1',
-            name: 'Central Pickup Point',
-            latitude: 9.155,
-            longitude: 40.4797,
-            radius: 100,
-            type: 'pickup',
-          },
-        ];
-        setGeofences(mockGeofences);
+      if (routes.length > 0) {
+        setSelectedRoute(routes[0]);
+        updateMapRegion(routes[0]);
       }
     } catch (error) {
-      console.error('Error initializing location:', error);
+      console.error('Error loading routes:', error);
     }
   };
 
-  const startLocationTracking = async () => {
-    try {
-      await locationService.startLocationTracking(
-        (location) => {
-          setCurrentLocation(location);
-        },
-        (event) => {
-          handleGeofenceEvent(event);
-        }
-      );
-      setIsLocationTracking(true);
-    } catch (error) {
-      console.error('Error starting location tracking:', error);
-    }
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await loadData();
+    setRefreshing(false);
   };
 
-  const stopLocationTracking = () => {
-    locationService.stopLocationTracking();
-    setIsLocationTracking(false);
+  const updateMapRegion = (route: Route) => {
+    if (route.stops.length === 0) return;
+
+    const lats = route.stops.map(stop => stop.lat);
+    const lngs = route.stops.map(stop => stop.lng);
+    
+    const minLat = Math.min(...lats);
+    const maxLat = Math.max(...lats);
+    const minLng = Math.min(...lngs);
+    const maxLng = Math.max(...lngs);
+    
+    const centerLat = (minLat + maxLat) / 2;
+    const centerLng = (minLng + maxLng) / 2;
+    const deltaLat = (maxLat - minLat) * 1.5;
+    const deltaLng = (maxLng - minLng) * 1.5;
+
+    setMapRegion({
+      latitude: centerLat,
+      longitude: centerLng,
+      latitudeDelta: Math.max(deltaLat, 0.01),
+      longitudeDelta: Math.max(deltaLng, 0.01),
+    });
   };
 
-  const handleGeofenceEvent = (event: any) => {
-    const geofence = geofences.find(g => g.id === event.geofenceId);
-    if (geofence) {
-      const action = event.type === 'enter' ? 'entered' : 'exited';
-      Alert.alert(
-        'Geofence Alert',
-        `You have ${action} ${geofence.name}`,
-        [{ text: 'OK' }]
-      );
-    }
+  const handleRouteSelect = (route: Route) => {
+    setSelectedRoute(route);
+    updateMapRegion(route);
+    setSelectedStop(null);
   };
 
-  const handleStartSession = async (route: any) => {
-    try {
-      await startSession(route.routeId);
-      setSelectedRoute(route);
-      await startLocationTracking();
-      Alert.alert('Session Started', 'Route session has been started successfully.');
-    } catch (error) {
-      Alert.alert('Error', 'Failed to start session. Please try again.');
-    }
+  const handleStopSelect = (stop: Stop) => {
+    setSelectedStop(stop);
+    setMapRegion({
+      latitude: stop.lat,
+      longitude: stop.lng,
+      latitudeDelta: 0.01,
+      longitudeDelta: 0.01,
+    });
   };
 
-  const handleEndSession = async () => {
-    try {
-      await endSession();
-      stopLocationTracking();
-      setSelectedRoute(null);
-      Alert.alert('Session Ended', 'Route session has been ended successfully.');
-    } catch (error) {
-      Alert.alert('Error', 'Failed to end session. Please try again.');
-    }
+  const getRouteCoordinates = (route: Route) => {
+    return route.stops.map(stop => ({
+      latitude: stop.lat,
+      longitude: stop.lng,
+    }));
   };
 
-  const handleMarkerPress = (marker: any) => {
-    Alert.alert(
-      marker.title || 'Location',
-      marker.description || 'Location details',
-      [{ text: 'OK' }]
-    );
+  const formatTime = (time: string) => {
+    return time;
   };
 
-  const handleMapPress = (coordinate: any) => {
-    console.log('Map pressed at:', coordinate);
+  const getStopIcon = (stop: Stop) => {
+    if (stop.order === 1) return 'play'; // First stop
+    if (stop.order === selectedRoute?.stops.length) return 'flag'; // Last stop
+    return 'ellipse'; // Intermediate stops
+  };
+
+  const getStopColor = (stop: Stop) => {
+    if (stop.order === 1) return COLORS.SUCCESS; // First stop
+    if (stop.order === selectedRoute?.stops.length) return COLORS.ERROR; // Last stop
+    return COLORS.PRIMARY; // Intermediate stops
   };
 
   if (isLoading) {
@@ -148,148 +127,233 @@ export const RouteScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.container}>
       <Header 
-        title="Today's Routes" 
-        subtitle="View and manage your routes"
-        rightIcon="list"
-        onRightPress={() => setShowRouteDetails(true)}
+        title="Routes" 
+        subtitle={`${routes.length} routes available`}
+        rightIcon="refresh"
+        onRightPress={handleRefresh}
       />
       
-      <View style={styles.content}>
-        {/* Route Map */}
-        <View style={styles.mapContainer}>
-          <View style={styles.mapPlaceholder}>
-            <Text style={styles.mapPlaceholderText}>Route Map (Temporarily Disabled)</Text>
-          </View>
-        </View>
-
-        {/* Route Controls */}
-        <View style={styles.controlsContainer}>
-          {selectedRoute ? (
-            <Card style={styles.sessionCard}>
-              <View style={styles.sessionHeader}>
-                <Ionicons name="play-circle" size={24} color={COLORS.SUCCESS} />
-                <Text style={styles.sessionTitle}>Active Session</Text>
-              </View>
-              
-              <Text style={styles.routeName}>{selectedRoute.name}</Text>
-              <Text style={styles.routeInfo}>
-                {selectedRoute.pickupPoints?.length || 0} pickup points • {selectedRoute.dropoffPoints?.length || 0} dropoff points
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
+        showsVerticalScrollIndicator={false}
+      >
+        {routes.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <Card style={styles.emptyCard}>
+              <Ionicons name="map-outline" size={64} color={COLORS.GRAY_400} />
+              <Text style={styles.emptyTitle}>No Routes Available</Text>
+              <Text style={styles.emptySubtitle}>
+                No routes have been assigned to you yet. Contact your supervisor.
               </Text>
-              
-              <View style={styles.sessionActions}>
-                <Button
-                  title="End Session"
-                  onPress={handleEndSession}
-                  variant="danger"
-                  fullWidth
-                />
-              </View>
             </Card>
-          ) : (
-            <Card style={styles.routesCard}>
-              <Text style={styles.sectionTitle}>Available Routes</Text>
-              
-              {routes.length === 0 ? (
-                <View style={styles.emptyState}>
-                  <Ionicons name="map-outline" size={48} color={COLORS.GRAY_400} />
-                  <Text style={styles.emptyText}>No routes assigned for today</Text>
+          </View>
+        ) : (
+          <View style={styles.content}>
+            {/* Route Selection */}
+            <View style={styles.routeSelection}>
+              <Text style={styles.sectionTitle}>Select Route</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {routes.map((route) => (
+                  <TouchableOpacity
+                    key={route.routeId}
+                    style={[
+                      styles.routeOption,
+                      selectedRoute?.routeId === route.routeId && styles.routeOptionActive
+                    ]}
+                    onPress={() => handleRouteSelect(route)}
+                  >
+                    <Text style={[
+                      styles.routeOptionText,
+                      selectedRoute?.routeId === route.routeId && styles.routeOptionTextActive
+                    ]}>
+                      {route.name}
+                    </Text>
+                    <Text style={[
+                      styles.routeOptionSubtext,
+                      selectedRoute?.routeId === route.routeId && styles.routeOptionSubtextActive
+                    ]}>
+                      {route.stops.length} stops
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* Map View */}
+            {selectedRoute && (
+              <Card style={styles.mapCard}>
+                <View style={styles.mapHeader}>
+                  <Text style={styles.mapTitle}>{selectedRoute.name}</Text>
+                  <Text style={styles.mapSubtitle}>
+                    {selectedRoute.stops.length} stops • Capacity: {selectedRoute.capacity}
+                  </Text>
                 </View>
-              ) : (
-                <ScrollView style={styles.routesList} showsVerticalScrollIndicator={false}>
-                  {routes.map((route) => (
+
+                <View style={styles.mapContainer}>
+                  <MapView
+                    style={styles.map}
+                    region={mapRegion}
+                    showsUserLocation
+                    showsMyLocationButton
+                  >
+                    {/* Route Line */}
+                    <Polyline
+                      coordinates={getRouteCoordinates(selectedRoute)}
+                      strokeColor={COLORS.PRIMARY}
+                      strokeWidth={3}
+                    />
+
+                    {/* Stop Markers */}
+                    {selectedRoute.stops.map((stop) => (
+                      <Marker
+                        key={stop.stopId}
+                        coordinate={{
+                          latitude: stop.lat,
+                          longitude: stop.lng,
+                        }}
+                        title={stop.name}
+                        description={`Stop ${stop.order} • ${stop.estimatedTime}`}
+                        onPress={() => handleStopSelect(stop)}
+                      >
+                        <View style={[
+                          styles.markerContainer,
+                          { backgroundColor: getStopColor(stop) }
+                        ]}>
+                          <Ionicons 
+                            name={getStopIcon(stop) as any} 
+                            size={16} 
+                            color={COLORS.WHITE} 
+                          />
+                        </View>
+                      </Marker>
+                    ))}
+                  </MapView>
+                </View>
+              </Card>
+            )}
+
+            {/* Route Details */}
+            {selectedRoute && (
+              <Card style={styles.detailsCard}>
+                <Text style={styles.detailsTitle}>Route Details</Text>
+                
+                <View style={styles.detailsGrid}>
+                  <View style={styles.detailItem}>
+                    <Ionicons name="location" size={20} color={COLORS.PRIMARY} />
+                    <Text style={styles.detailLabel}>Stops</Text>
+                    <Text style={styles.detailValue}>{selectedRoute.stops.length}</Text>
+                  </View>
+                  
+                  <View style={styles.detailItem}>
+                    <Ionicons name="people" size={20} color={COLORS.SECONDARY} />
+                    <Text style={styles.detailLabel}>Capacity</Text>
+                    <Text style={styles.detailValue}>{selectedRoute.capacity}</Text>
+                  </View>
+                  
+                  <View style={styles.detailItem}>
+                    <Ionicons name="time" size={20} color={COLORS.WARNING} />
+                    <Text style={styles.detailLabel}>Windows</Text>
+                    <Text style={styles.detailValue}>{selectedRoute.windows.length}</Text>
+                  </View>
+                  
+                  <View style={styles.detailItem}>
+                    <Ionicons name="checkmark-circle" size={20} color={COLORS.SUCCESS} />
+                    <Text style={styles.detailLabel}>Status</Text>
+                    <Text style={styles.detailValue}>
+                      {selectedRoute.status.charAt(0).toUpperCase() + selectedRoute.status.slice(1)}
+                    </Text>
+                  </View>
+                </View>
+              </Card>
+            )}
+
+            {/* Stops List */}
+            {selectedRoute && (
+              <Card style={styles.stopsCard}>
+                <Text style={styles.stopsTitle}>Stops</Text>
+                
+                <View style={styles.stopsList}>
+                  {selectedRoute.stops.map((stop, index) => (
                     <TouchableOpacity
-                      key={route.routeId}
-                      style={styles.routeItem}
-                      onPress={() => setSelectedRoute(route)}
+                      key={stop.stopId}
+                      style={[
+                        styles.stopItem,
+                        selectedStop?.stopId === stop.stopId && styles.stopItemActive
+                      ]}
+                      onPress={() => handleStopSelect(stop)}
                     >
-                      <View style={styles.routeItemHeader}>
-                        <View style={styles.routeIcon}>
-                          <Ionicons name="bus" size={20} color={COLORS.PRIMARY} />
-                        </View>
-                        <View style={styles.routeDetails}>
-                          <Text style={styles.routeItemName}>{route.name}</Text>
-                          <Text style={styles.routeItemInfo}>
-                            {route.pickupPoints?.length || 0} stops • {route.estimatedDuration || '30 min'}
-                          </Text>
-                        </View>
-                        <TouchableOpacity
-                          style={styles.startButton}
-                          onPress={() => handleStartSession(route)}
-                        >
-                          <Ionicons name="play" size={16} color={COLORS.WHITE} />
-                        </TouchableOpacity>
+                      <View style={styles.stopOrder}>
+                        <Text style={styles.stopOrderText}>{stop.order}</Text>
                       </View>
+                      
+                      <View style={styles.stopInfo}>
+                        <Text style={styles.stopName}>{stop.name}</Text>
+                        <Text style={styles.stopTime}>
+                          {stop.estimatedTime} • {stop.lat.toFixed(4)}, {stop.lng.toFixed(4)}
+                        </Text>
+                      </View>
+                      
+                      <Ionicons 
+                        name="chevron-forward" 
+                        size={20} 
+                        color={COLORS.GRAY_400} 
+                      />
                     </TouchableOpacity>
                   ))}
-                </ScrollView>
-              )}
-            </Card>
-          )}
-        </View>
-      </View>
-
-      {/* Route Details Modal */}
-      <Modal
-        visible={showRouteDetails}
-        animationType="slide"
-        presentationStyle="pageSheet"
-      >
-        <SafeAreaView style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <TouchableOpacity
-              style={styles.closeButton}
-              onPress={() => setShowRouteDetails(false)}
-            >
-              <Ionicons name="close" size={24} color={COLORS.TEXT_PRIMARY} />
-            </TouchableOpacity>
-            <Text style={styles.modalTitle}>Route Details</Text>
-            <View style={styles.placeholder} />
-          </View>
-          
-          <ScrollView style={styles.modalContent}>
-            {selectedRoute && (
-              <View>
-                <Card style={styles.detailCard}>
-                  <Text style={styles.detailTitle}>Route Information</Text>
-                  <Text style={styles.detailText}>Name: {selectedRoute.name}</Text>
-                  <Text style={styles.detailText}>Duration: {selectedRoute.estimatedDuration || '30 min'}</Text>
-                  <Text style={styles.detailText}>Distance: {selectedRoute.distance || '5.2 km'}</Text>
-                </Card>
-                
-                <Card style={styles.detailCard}>
-                  <Text style={styles.detailTitle}>Pickup Points</Text>
-                  {selectedRoute.pickupPoints?.map((point: any, index: number) => (
-                    <View key={index} style={styles.pointItem}>
-                      <View style={styles.pointIcon}>
-                        <Ionicons name="location" size={16} color={COLORS.SUCCESS} />
-                      </View>
-                      <View style={styles.pointDetails}>
-                        <Text style={styles.pointName}>{point.name}</Text>
-                        <Text style={styles.pointTime}>{point.time}</Text>
-                      </View>
-                    </View>
-                  ))}
-                </Card>
-                
-                <Card style={styles.detailCard}>
-                  <Text style={styles.detailTitle}>Dropoff Points</Text>
-                  {selectedRoute.dropoffPoints?.map((point: any, index: number) => (
-                    <View key={index} style={styles.pointItem}>
-                      <View style={styles.pointIcon}>
-                        <Ionicons name="flag" size={16} color={COLORS.ERROR} />
-                      </View>
-                      <View style={styles.pointDetails}>
-                        <Text style={styles.pointName}>{point.name}</Text>
-                        <Text style={styles.pointTime}>{point.time}</Text>
-                      </View>
-                    </View>
-                  ))}
-                </Card>
-              </View>
+                </View>
+              </Card>
             )}
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
+
+            {/* Time Windows */}
+            {selectedRoute && (
+              <Card style={styles.windowsCard}>
+                <Text style={styles.windowsTitle}>Time Windows</Text>
+                
+                <View style={styles.windowsList}>
+                  {selectedRoute.windows.map((window, index) => (
+                    <View key={index} style={styles.windowItem}>
+                      <View style={styles.windowHeader}>
+                        <Ionicons 
+                          name={window.type === 'AM' ? 'sunny' : 'moon'} 
+                          size={20} 
+                          color={window.type === 'AM' ? COLORS.WARNING : COLORS.PRIMARY} 
+                        />
+                        <Text style={styles.windowType}>{window.type}</Text>
+                      </View>
+                      
+                      <Text style={styles.windowTime}>
+                        {formatTime(window.start)} - {formatTime(window.end)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </Card>
+            )}
+
+            {/* Quick Actions */}
+            <View style={styles.actionsContainer}>
+              <Button
+                title="Start Route"
+                onPress={() => {/* Navigate to route session */}}
+                icon="play"
+                style={styles.actionButton}
+              />
+              
+              <Button
+                title="View Schedule"
+                onPress={() => {/* Navigate to schedule */}}
+                variant="outline"
+                icon="calendar"
+                style={styles.actionButton}
+              />
+            </View>
+          </View>
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 };
@@ -300,238 +364,294 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.BACKGROUND,
   },
   
-  content: {
+  scrollView: {
     flex: 1,
   },
   
-  mapContainer: {
+  scrollContent: {
+    paddingBottom: SPACING.XL,
+  },
+  
+  emptyContainer: {
     flex: 1,
-  },
-  
-  controlsContainer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: COLORS.BACKGROUND,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: SPACING.LG,
-    maxHeight: '50%',
-  },
-  
-  sessionCard: {
-    padding: SPACING.LG,
-  },
-  
-  sessionHeader: {
-    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: SPACING.LG,
+  },
+  
+  emptyCard: {
+    alignItems: 'center',
+    padding: SPACING.XL,
+  },
+  
+  emptyTitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XL,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_PRIMARY,
+    marginTop: SPACING.LG,
     marginBottom: SPACING.MD,
   },
   
-  sessionTitle: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
-    color: COLORS.SUCCESS,
-    marginLeft: SPACING.SM,
+  emptySubtitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.TEXT_SECONDARY,
+    textAlign: 'center',
+    lineHeight: 20,
   },
   
-  routeName: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.XL,
+  content: {
+    paddingHorizontal: SPACING.LG,
+    paddingTop: SPACING.MD,
+  },
+  
+  routeSelection: {
+    marginBottom: SPACING.LG,
+  },
+  
+  sectionTitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_SECONDARY,
+    marginBottom: SPACING.SM,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  
+  routeOption: {
+    paddingHorizontal: SPACING.MD,
+    paddingVertical: SPACING.SM,
+    marginRight: SPACING.SM,
+    borderRadius: 20,
+    backgroundColor: COLORS.GRAY_100,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    minWidth: 120,
+  },
+  
+  routeOptionActive: {
+    backgroundColor: COLORS.PRIMARY + '20',
+    borderColor: COLORS.PRIMARY,
+  },
+  
+  routeOptionText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+    color: COLORS.TEXT_SECONDARY,
+    textAlign: 'center',
+  },
+  
+  routeOptionTextActive: {
+    color: COLORS.PRIMARY,
+  },
+  
+  routeOptionSubtext: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XS,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.TEXT_SECONDARY,
+    textAlign: 'center',
+    marginTop: SPACING.XS,
+  },
+  
+  routeOptionSubtextActive: {
+    color: COLORS.PRIMARY,
+  },
+  
+  mapCard: {
+    marginBottom: SPACING.LG,
+    padding: SPACING.LG,
+  },
+  
+  mapHeader: {
+    marginBottom: SPACING.LG,
+  },
+  
+  mapTitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
     color: COLORS.TEXT_PRIMARY,
     marginBottom: SPACING.XS,
   },
   
-  routeInfo: {
+  mapSubtitle: {
     fontSize: TYPOGRAPHY.FONT_SIZE.SM,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
     color: COLORS.TEXT_SECONDARY,
+  },
+  
+  mapContainer: {
+    height: 300,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  
+  map: {
+    flex: 1,
+  },
+  
+  markerContainer: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: COLORS.WHITE,
+  },
+  
+  detailsCard: {
     marginBottom: SPACING.LG,
-  },
-  
-  sessionActions: {
-    marginTop: SPACING.MD,
-  },
-  
-  routesCard: {
     padding: SPACING.LG,
   },
   
-  sectionTitle: {
+  detailsTitle: {
     fontSize: TYPOGRAPHY.FONT_SIZE.LG,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
     color: COLORS.TEXT_PRIMARY,
-    marginBottom: SPACING.MD,
+    marginBottom: SPACING.LG,
   },
   
-  emptyState: {
+  detailsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.MD,
+  },
+  
+  detailItem: {
+    width: (width - SPACING.LG * 2 - SPACING.MD) / 2,
     alignItems: 'center',
-    padding: SPACING.XL,
+    padding: SPACING.MD,
+    backgroundColor: COLORS.GRAY_50,
+    borderRadius: 12,
   },
   
-  emptyText: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+  detailLabel: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XS,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
     color: COLORS.TEXT_SECONDARY,
-    textAlign: 'center',
-    marginTop: SPACING.MD,
+    marginTop: SPACING.XS,
   },
   
-  routesList: {
-    maxHeight: 200,
+  detailValue: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_PRIMARY,
+    marginTop: SPACING.XS,
   },
   
-  routeItem: {
+  stopsCard: {
+    marginBottom: SPACING.LG,
+    padding: SPACING.LG,
+  },
+  
+  stopsTitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_PRIMARY,
+    marginBottom: SPACING.LG,
+  },
+  
+  stopsList: {
+    gap: SPACING.SM,
+  },
+  
+  stopItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: SPACING.MD,
     backgroundColor: COLORS.WHITE,
     borderRadius: 12,
-    padding: SPACING.MD,
-    marginBottom: SPACING.SM,
     borderWidth: 1,
     borderColor: COLORS.BORDER,
   },
   
-  routeItemHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  stopItemActive: {
+    borderColor: COLORS.PRIMARY,
+    backgroundColor: COLORS.PRIMARY + '05',
   },
   
-  routeIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  stopOrder: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: COLORS.PRIMARY + '20',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: SPACING.MD,
   },
   
-  routeDetails: {
+  stopOrderText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.PRIMARY,
+  },
+  
+  stopInfo: {
     flex: 1,
   },
   
-  routeItemName: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
+  stopName: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
     color: COLORS.TEXT_PRIMARY,
     marginBottom: SPACING.XS,
   },
   
-  routeItemInfo: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
-    color: COLORS.TEXT_SECONDARY,
-  },
-  
-  startButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: COLORS.SUCCESS,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  
-  modalContainer: {
-    flex: 1,
-    backgroundColor: COLORS.BACKGROUND,
-  },
-  
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: SPACING.LG,
-    paddingVertical: SPACING.MD,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.BORDER,
-  },
-  
-  closeButton: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  
-  modalTitle: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
-    color: COLORS.TEXT_PRIMARY,
-  },
-  
-  placeholder: {
-    width: 40,
-  },
-  
-  modalContent: {
-    flex: 1,
-    padding: SPACING.LG,
-  },
-  
-  detailCard: {
-    marginBottom: SPACING.LG,
-    padding: SPACING.LG,
-  },
-  
-  detailTitle: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
-    color: COLORS.TEXT_PRIMARY,
-    marginBottom: SPACING.MD,
-  },
-  
-  detailText: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
-    color: COLORS.TEXT_SECONDARY,
-    marginBottom: SPACING.XS,
-  },
-  
-  pointItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: SPACING.MD,
-  },
-  
-  pointIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: COLORS.GRAY_100,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: SPACING.MD,
-  },
-  
-  pointDetails: {
-    flex: 1,
-  },
-  
-  pointName: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
-    color: COLORS.TEXT_PRIMARY,
-  },
-  
-  pointTime: {
+  stopTime: {
     fontSize: TYPOGRAPHY.FONT_SIZE.XS,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
     color: COLORS.TEXT_SECONDARY,
   },
   
-  mapPlaceholder: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: COLORS.GRAY_100,
+  windowsCard: {
+    marginBottom: SPACING.LG,
+    padding: SPACING.LG,
   },
   
-  mapPlaceholderText: {
+  windowsTitle: {
     fontSize: TYPOGRAPHY.FONT_SIZE.LG,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_PRIMARY,
+    marginBottom: SPACING.LG,
+  },
+  
+  windowsList: {
+    gap: SPACING.MD,
+  },
+  
+  windowItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: SPACING.MD,
+    backgroundColor: COLORS.GRAY_50,
+    borderRadius: 12,
+  },
+  
+  windowHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  
+  windowType: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+    color: COLORS.TEXT_PRIMARY,
+    marginLeft: SPACING.SM,
+  },
+  
+  windowTime: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
     color: COLORS.TEXT_SECONDARY,
-    textAlign: 'center',
+  },
+  
+  actionsContainer: {
+    flexDirection: 'row',
+    gap: SPACING.MD,
+  },
+  
+  actionButton: {
+    flex: 1,
   },
 });
