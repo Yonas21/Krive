@@ -1,32 +1,37 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
+  TouchableOpacity,
   RefreshControl,
+  Share,
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import QRCode from 'react-native-qrcode-svg';
 
 import { Header } from '../../components/common/Header';
-import { QRCodeDisplay } from '../../components/common/QRCodeDisplay';
 import { Card } from '../../components/common/Card';
+import { Button } from '../../components/common/Button';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
-import { useAuthStore, useVoucherStore } from '../../store';
+import { useVoucherStore, useAuthStore } from '../../store';
 import { COLORS, TYPOGRAPHY, SPACING } from '../../constants';
+import { Voucher } from '../../types';
 
 export const QRCodeScreen: React.FC = () => {
   const { user } = useAuthStore();
   const { vouchers, fetchVouchers, isLoading } = useVoucherStore();
   const [refreshing, setRefreshing] = useState(false);
+  const [selectedVoucher, setSelectedVoucher] = useState<Voucher | null>(null);
 
   useEffect(() => {
-    loadVouchers();
+    loadData();
   }, []);
 
-  const loadVouchers = async () => {
+  const loadData = async () => {
     try {
       await fetchVouchers();
     } catch (error) {
@@ -36,15 +41,64 @@ export const QRCodeScreen: React.FC = () => {
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await loadVouchers();
+    await loadData();
     setRefreshing(false);
   };
 
-  const getActiveVoucher = () => {
-    return vouchers.find(v => v.state === 'active' || v.state === 'partially_used');
+  const getActiveVouchers = () => {
+    return vouchers.filter(v => 
+      v.state === 'active' || v.state === 'partially_used'
+    );
   };
 
-  const activeVoucher = getActiveVoucher();
+  const generateQRData = (voucher: Voucher) => {
+    // Generate a secure token for QR code
+    const token = {
+      voucherId: voucher.voucherId,
+      childId: voucher.assigneeChildId,
+      routeId: voucher.routeId,
+      validFrom: voucher.validFrom.toISOString(),
+      validTo: voucher.validTo.toISOString(),
+      nonce: Date.now().toString(),
+      signature: 'sample-signature', // In real app, this would be a cryptographic signature
+    };
+    
+    return JSON.stringify(token);
+  };
+
+  const handleShareQR = async () => {
+    if (!selectedVoucher) return;
+
+    try {
+      await Share.share({
+        message: `My Krive QR Code - Voucher ${selectedVoucher.voucherId}`,
+        title: 'Krive QR Code',
+      });
+    } catch (error) {
+      console.error('Error sharing QR code:', error);
+    }
+  };
+
+  const handleVoucherSelect = (voucher: Voucher) => {
+    setSelectedVoucher(voucher);
+  };
+
+  const formatDate = (date: Date) => {
+    return date.toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  };
+
+  const formatTime = (date: Date) => {
+    return date.toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
+  const activeVouchers = getActiveVouchers();
 
   if (isLoading) {
     return <LoadingSpinner fullScreen text="Loading vouchers..." />;
@@ -54,9 +108,9 @@ export const QRCodeScreen: React.FC = () => {
     <SafeAreaView style={styles.container}>
       <Header 
         title="QR Code" 
-        subtitle="Show to driver"
-        rightIcon="refresh"
-        onRightPress={handleRefresh}
+        subtitle="Show your QR code to the driver"
+        rightIcon="share"
+        onRightPress={handleShareQR}
       />
       
       <ScrollView
@@ -67,57 +121,189 @@ export const QRCodeScreen: React.FC = () => {
         }
         showsVerticalScrollIndicator={false}
       >
-        {!activeVoucher ? (
+        {activeVouchers.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Card style={styles.emptyCard}>
-              <Ionicons name="card-outline" size={64} color={COLORS.GRAY_400} />
-              <Text style={styles.emptyTitle}>No Active Voucher</Text>
-              <Text style={styles.emptyText}>
-                You don't have any active vouchers. Please contact your parent to purchase a voucher.
+              <Ionicons name="qr-code-outline" size={64} color={COLORS.GRAY_400} />
+              <Text style={styles.emptyTitle}>No Active Vouchers</Text>
+              <Text style={styles.emptySubtitle}>
+                You don't have any active vouchers. Contact your parent to purchase one.
               </Text>
             </Card>
           </View>
         ) : (
-          <View style={styles.qrContainer}>
-            <QRCodeDisplay
-              voucherId={activeVoucher.voucherId}
-              studentName={user?.name || 'Student'}
-              rideBalance={activeVoucher.rideBalance}
-              validUntil={activeVoucher.validTo}
-              onRefresh={handleRefresh}
-            />
-            
-            <Card style={styles.infoCard}>
-              <Text style={styles.infoTitle}>Voucher Details</Text>
-              
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Voucher ID:</Text>
-                <Text style={styles.infoValue}>{activeVoucher.voucherId}</Text>
+          <View style={styles.content}>
+            {/* Voucher Selection */}
+            {activeVouchers.length > 1 && (
+              <View style={styles.selectionContainer}>
+                <Text style={styles.selectionTitle}>Select Voucher</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  {activeVouchers.map((voucher) => (
+                    <TouchableOpacity
+                      key={voucher.voucherId}
+                      style={[
+                        styles.voucherOption,
+                        selectedVoucher?.voucherId === voucher.voucherId && styles.voucherOptionActive
+                      ]}
+                      onPress={() => handleVoucherSelect(voucher)}
+                    >
+                      <Text style={[
+                        styles.voucherOptionText,
+                        selectedVoucher?.voucherId === voucher.voucherId && styles.voucherOptionTextActive
+                      ]}>
+                        {voucher.rideBalance} rides
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
               </View>
-              
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Type:</Text>
-                <Text style={styles.infoValue}>{activeVoucher.productName}</Text>
-              </View>
-              
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Status:</Text>
-                <View style={styles.statusContainer}>
-                  <View style={[
-                    styles.statusDot,
-                    { backgroundColor: activeVoucher.state === 'active' ? COLORS.SUCCESS : COLORS.WARNING }
-                  ]} />
-                  <Text style={styles.statusText}>
-                    {activeVoucher.state === 'active' ? 'Active' : 'Partially Used'}
+            )}
+
+            {/* QR Code Display */}
+            {selectedVoucher && (
+              <Card style={styles.qrCard}>
+                <View style={styles.qrHeader}>
+                  <Text style={styles.qrTitle}>Scan QR Code</Text>
+                  <Text style={styles.qrSubtitle}>
+                    Show this to the driver when boarding
+                  </Text>
+                </View>
+
+                <View style={styles.qrContainer}>
+                  <View style={styles.qrWrapper}>
+                    <QRCode
+                      value={generateQRData(selectedVoucher)}
+                      size={200}
+                      color={COLORS.BLACK}
+                      backgroundColor={COLORS.WHITE}
+                    />
+                  </View>
+                  
+                  <View style={styles.qrInfo}>
+                    <Text style={styles.qrCodeText}>
+                      Voucher {selectedVoucher.voucherId.split('-')[1]}
+                    </Text>
+                    <Text style={styles.qrBalanceText}>
+                      {selectedVoucher.rideBalance} rides remaining
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.qrDetails}>
+                  <View style={styles.detailRow}>
+                    <View style={styles.detailItem}>
+                      <Ionicons name="calendar" size={16} color={COLORS.TEXT_SECONDARY} />
+                      <Text style={styles.detailLabel}>Valid Until:</Text>
+                      <Text style={styles.detailValue}>
+                        {formatDate(selectedVoucher.validTo)}
+                      </Text>
+                    </View>
+                    <View style={styles.detailItem}>
+                      <Ionicons name="time" size={16} color={COLORS.TEXT_SECONDARY} />
+                      <Text style={styles.detailLabel}>Created:</Text>
+                      <Text style={styles.detailValue}>
+                        {formatDate(selectedVoucher.createdAt)}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              </Card>
+            )}
+
+            {/* Instructions */}
+            <Card style={styles.instructionsCard}>
+              <Text style={styles.instructionsTitle}>How to Use</Text>
+              <View style={styles.instructionsList}>
+                <View style={styles.instructionItem}>
+                  <View style={styles.instructionIcon}>
+                    <Ionicons name="qr-code" size={20} color={COLORS.PRIMARY} />
+                  </View>
+                  <Text style={styles.instructionText}>
+                    Show this QR code to the driver when boarding the bus
+                  </Text>
+                </View>
+                
+                <View style={styles.instructionItem}>
+                  <View style={styles.instructionIcon}>
+                    <Ionicons name="checkmark-circle" size={20} color={COLORS.SUCCESS} />
+                  </View>
+                  <Text style={styles.instructionText}>
+                    The driver will scan the code to validate your ride
+                  </Text>
+                </View>
+                
+                <View style={styles.instructionItem}>
+                  <View style={styles.instructionIcon}>
+                    <Ionicons name="notifications" size={20} color={COLORS.WARNING} />
+                  </View>
+                  <Text style={styles.instructionText}>
+                    You'll receive a notification when the ride is confirmed
+                  </Text>
+                </View>
+                
+                <View style={styles.instructionItem}>
+                  <View style={styles.instructionIcon}>
+                    <Ionicons name="warning" size={20} color={COLORS.ERROR} />
+                  </View>
+                  <Text style={styles.instructionText}>
+                    Keep your phone charged and ready for scanning
                   </Text>
                 </View>
               </View>
+            </Card>
+
+            {/* Quick Actions */}
+            <View style={styles.actionsContainer}>
+              <Button
+                title="Share QR Code"
+                onPress={handleShareQR}
+                variant="outline"
+                icon="share"
+                style={styles.actionButton}
+              />
               
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Purchased:</Text>
-                <Text style={styles.infoValue}>
-                  {new Date(activeVoucher.createdAt).toLocaleDateString()}
-                </Text>
+              <Button
+                title="View Voucher Details"
+                onPress={() => {/* Navigate to voucher details */}}
+                variant="ghost"
+                icon="information-circle"
+                style={styles.actionButton}
+              />
+            </View>
+
+            {/* Recent Activity */}
+            <Card style={styles.activityCard}>
+              <Text style={styles.activityTitle}>Recent Activity</Text>
+              <View style={styles.activityList}>
+                <View style={styles.activityItem}>
+                  <View style={styles.activityIcon}>
+                    <Ionicons name="checkmark-circle" size={16} color={COLORS.SUCCESS} />
+                  </View>
+                  <View style={styles.activityInfo}>
+                    <Text style={styles.activityText}>Ride validated at Bole stop</Text>
+                    <Text style={styles.activityTime}>Today, 07:15 AM</Text>
+                  </View>
+                </View>
+                
+                <View style={styles.activityItem}>
+                  <View style={styles.activityIcon}>
+                    <Ionicons name="checkmark-circle" size={16} color={COLORS.SUCCESS} />
+                  </View>
+                  <View style={styles.activityInfo}>
+                    <Text style={styles.activityText}>Ride validated at school</Text>
+                    <Text style={styles.activityTime}>Yesterday, 08:05 AM</Text>
+                  </View>
+                </View>
+                
+                <View style={styles.activityItem}>
+                  <View style={styles.activityIcon}>
+                    <Ionicons name="checkmark-circle" size={16} color={COLORS.SUCCESS} />
+                  </View>
+                  <View style={styles.activityInfo}>
+                    <Text style={styles.activityText}>Ride validated at Bole stop</Text>
+                    <Text style={styles.activityTime}>Yesterday, 07:12 AM</Text>
+                  </View>
+                </View>
               </View>
             </Card>
           </View>
@@ -138,13 +324,14 @@ const styles = StyleSheet.create({
   },
   
   scrollContent: {
-    flexGrow: 1,
+    paddingBottom: SPACING.XL,
   },
   
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
-    padding: SPACING.LG,
+    alignItems: 'center',
+    paddingHorizontal: SPACING.LG,
   },
   
   emptyCard: {
@@ -156,12 +343,11 @@ const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.FONT_SIZE.XL,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
     color: COLORS.TEXT_PRIMARY,
-    textAlign: 'center',
     marginTop: SPACING.LG,
     marginBottom: SPACING.MD,
   },
   
-  emptyText: {
+  emptySubtitle: {
     fontSize: TYPOGRAPHY.FONT_SIZE.SM,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
     color: COLORS.TEXT_SECONDARY,
@@ -169,59 +355,231 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   
+  content: {
+    paddingHorizontal: SPACING.LG,
+    paddingTop: SPACING.MD,
+  },
+  
+  selectionContainer: {
+    marginBottom: SPACING.LG,
+  },
+  
+  selectionTitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_SECONDARY,
+    marginBottom: SPACING.SM,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  
+  voucherOption: {
+    paddingHorizontal: SPACING.MD,
+    paddingVertical: SPACING.SM,
+    marginRight: SPACING.SM,
+    borderRadius: 20,
+    backgroundColor: COLORS.GRAY_100,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  
+  voucherOptionActive: {
+    backgroundColor: COLORS.PRIMARY + '20',
+    borderColor: COLORS.PRIMARY,
+  },
+  
+  voucherOptionText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+    color: COLORS.TEXT_SECONDARY,
+  },
+  
+  voucherOptionTextActive: {
+    color: COLORS.PRIMARY,
+  },
+  
+  qrCard: {
+    marginBottom: SPACING.LG,
+    padding: SPACING.LG,
+  },
+  
+  qrHeader: {
+    alignItems: 'center',
+    marginBottom: SPACING.LG,
+  },
+  
+  qrTitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XL,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_PRIMARY,
+    marginBottom: SPACING.XS,
+  },
+  
+  qrSubtitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.TEXT_SECONDARY,
+    textAlign: 'center',
+  },
+  
   qrContainer: {
+    alignItems: 'center',
+    marginBottom: SPACING.LG,
+  },
+  
+  qrWrapper: {
+    padding: SPACING.MD,
+    backgroundColor: COLORS.WHITE,
+    borderRadius: 12,
+    marginBottom: SPACING.MD,
+    shadowColor: COLORS.BLACK,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  
+  qrInfo: {
+    alignItems: 'center',
+  },
+  
+  qrCodeText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_PRIMARY,
+    marginBottom: SPACING.XS,
+  },
+  
+  qrBalanceText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.TEXT_SECONDARY,
+  },
+  
+  qrDetails: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.BORDER,
+    paddingTop: SPACING.LG,
+  },
+  
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+  },
+  
+  detailItem: {
+    alignItems: 'center',
+  },
+  
+  detailLabel: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XS,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.TEXT_SECONDARY,
+    marginTop: SPACING.XS,
+  },
+  
+  detailValue: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+    color: COLORS.TEXT_PRIMARY,
+  },
+  
+  instructionsCard: {
+    marginBottom: SPACING.LG,
     padding: SPACING.LG,
   },
   
-  infoCard: {
-    marginTop: SPACING.LG,
-    padding: SPACING.LG,
-  },
-  
-  infoTitle: {
+  instructionsTitle: {
     fontSize: TYPOGRAPHY.FONT_SIZE.LG,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
     color: COLORS.TEXT_PRIMARY,
     marginBottom: SPACING.LG,
   },
   
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: SPACING.MD,
+  instructionsList: {
+    gap: SPACING.MD,
   },
   
-  infoLabel: {
+  instructionItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  
+  instructionIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: COLORS.GRAY_100,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: SPACING.MD,
+    marginTop: 2,
+  },
+  
+  instructionText: {
+    flex: 1,
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.TEXT_PRIMARY,
+    lineHeight: 20,
+  },
+  
+  actionsContainer: {
+    flexDirection: 'row',
+    gap: SPACING.MD,
+    marginBottom: SPACING.LG,
+  },
+  
+  actionButton: {
+    flex: 1,
+  },
+  
+  activityCard: {
+    marginBottom: SPACING.LG,
+    padding: SPACING.LG,
+  },
+  
+  activityTitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_PRIMARY,
+    marginBottom: SPACING.LG,
+  },
+  
+  activityList: {
+    gap: SPACING.MD,
+  },
+  
+  activityItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  
+  activityIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORS.SUCCESS + '20',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: SPACING.MD,
+    marginTop: 2,
+  },
+  
+  activityInfo: {
+    flex: 1,
+  },
+  
+  activityText: {
     fontSize: TYPOGRAPHY.FONT_SIZE.SM,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+    color: COLORS.TEXT_PRIMARY,
+    marginBottom: SPACING.XS,
+  },
+  
+  activityTime: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XS,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
     color: COLORS.TEXT_SECONDARY,
-  },
-  
-  infoValue: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
-    color: COLORS.TEXT_PRIMARY,
-    textAlign: 'right',
-    flex: 1,
-    marginLeft: SPACING.MD,
-  },
-  
-  statusContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: SPACING.SM,
-  },
-  
-  statusText: {
-    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
-    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
-    color: COLORS.TEXT_PRIMARY,
   },
 });
