@@ -339,7 +339,7 @@ export const RouteScreen: React.FC = () => {
               <Button
                 title="Start Route"
                 onPress={() => {/* Navigate to route session */}}
-                icon="play"
+                icon={<Ionicons name="play" size={20} color={COLORS.WHITE} />}
                 style={styles.actionButton}
               />
               
@@ -347,7 +347,7 @@ export const RouteScreen: React.FC = () => {
                 title="View Schedule"
                 onPress={() => {/* Navigate to schedule */}}
                 variant="outline"
-                icon="calendar"
+                icon={<Ionicons name="calendar" size={20} color={COLORS.PRIMARY} />}
                 style={styles.actionButton}
               />
             </View>
