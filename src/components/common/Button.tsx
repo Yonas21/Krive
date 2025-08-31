@@ -65,7 +65,7 @@ export const Button: React.FC<ButtonProps> = ({
         />
       ) : (
         <>
-          {icon}
+          {icon && <View style={styles.iconContainer}>{icon}</View>}
           <Text style={textStyleCombined}>{title}</Text>
         </>
       )}
@@ -166,5 +166,10 @@ const styles = StyleSheet.create({
   // State text styles
   disabledText: {
     color: COLORS.TEXT_DISABLED,
+  },
+
+  // Icon container
+  iconContainer: {
+    marginRight: SPACING.SM,
   },
 });
