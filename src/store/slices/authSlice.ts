@@ -1,5 +1,6 @@
 import { StateCreator } from 'zustand';
 import { User, AuthState, LoginForm, RegisterForm } from '../../types';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export interface AuthSlice extends AuthState {
   // Actions
@@ -13,6 +14,7 @@ export interface AuthSlice extends AuthState {
   clearError: () => void;
   refreshToken: () => Promise<void>;
   updateUserProfile: (updates: Partial<User>) => Promise<void>;
+  clearAllData: () => Promise<void>;
 }
 
 export const authSlice: StateCreator<AuthSlice> = (set, get) => ({
@@ -72,6 +74,60 @@ export const authSlice: StateCreator<AuthSlice> = (set, get) => ({
           updatedAt: new Date(),
         };
       } else if (credentials.phone.includes('admin')) {
+        mockUser = {
+          uid: 'admin-123',
+          role: 'school_admin',
+          phone: credentials.phone,
+          email: 'admin@school.com',
+          name: 'Admin User',
+          locale: 'en',
+          schoolId: 'school-1',
+          createdAt: new Date('2023-01-01'),
+          updatedAt: new Date(),
+        };
+      } else if (credentials.phone.includes('911234567')) {
+        // Parent demo user
+        mockUser = {
+          uid: 'parent-123',
+          role: 'parent',
+          phone: credentials.phone,
+          email: 'parent@example.com',
+          name: 'Abebe Kebede',
+          locale: 'en',
+          parentChildren: ['child-1', 'child-2'],
+          schoolId: 'school-1',
+          createdAt: new Date('2023-01-15'),
+          updatedAt: new Date(),
+        };
+      } else if (credentials.phone.includes('922345678')) {
+        // Driver demo user
+        mockUser = {
+          uid: 'driver-123',
+          role: 'driver',
+          phone: credentials.phone,
+          email: 'driver@example.com',
+          name: 'John Smith',
+          locale: 'en',
+          providerId: 'provider-1',
+          schoolId: 'school-1',
+          createdAt: new Date('2023-02-20'),
+          updatedAt: new Date(),
+        };
+      } else if (credentials.phone.includes('933456789')) {
+        // Student demo user
+        mockUser = {
+          uid: 'student-123',
+          role: 'student',
+          phone: credentials.phone,
+          email: 'student@example.com',
+          name: 'Kidist Abebe',
+          locale: 'en',
+          schoolId: 'school-1',
+          createdAt: new Date('2023-03-10'),
+          updatedAt: new Date(),
+        };
+      } else if (credentials.phone.includes('944567890')) {
+        // Admin demo user
         mockUser = {
           uid: 'admin-123',
           role: 'school_admin',
@@ -225,6 +281,22 @@ export const authSlice: StateCreator<AuthSlice> = (set, get) => ({
       set({
         isLoading: false,
         error: error instanceof Error ? error.message : 'Profile update failed',
+      });
+    }
+  },
+
+  clearAllData: async () => {
+    try {
+      await AsyncStorage.clear();
+      set({
+        user: null,
+        isAuthenticated: false,
+        isLoading: false,
+        error: null,
+      });
+    } catch (error) {
+      set({
+        error: error instanceof Error ? error.message : 'Failed to clear all data',
       });
     }
   },
