@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ParentDashboardScreen } from '../screens/parent/ParentDashboardScreen';
 import { ChildrenScreen } from '../screens/parent/ChildrenScreen';
 import { VouchersScreen } from '../screens/parent/VouchersScreen';
+import { PaymentScreen } from '../screens/parent/PaymentScreen';
 import { NotificationsScreen } from '../screens/parent/NotificationsScreen';
 import { SettingsScreen } from '../screens/parent/SettingsScreen';
 
@@ -27,6 +28,8 @@ export const ParentNavigator: React.FC = () => {
             iconName = focused ? 'people' : 'people-outline';
           } else if (route.name === 'Vouchers') {
             iconName = focused ? 'card' : 'card-outline';
+          } else if (route.name === 'Payments') {
+            iconName = focused ? 'wallet' : 'wallet-outline';
           } else if (route.name === 'Notifications') {
             iconName = focused ? 'notifications' : 'notifications-outline';
           } else if (route.name === 'Settings') {
@@ -64,6 +67,11 @@ export const ParentNavigator: React.FC = () => {
         name="Vouchers" 
         component={VouchersScreen}
         options={{ title: 'Vouchers' }}
+      />
+      <Tab.Screen 
+        name="Payments" 
+        component={PaymentScreen}
+        options={{ title: 'Payments' }}
       />
       <Tab.Screen 
         name="Notifications" 
