@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { BarCodeScanner } from 'expo-barcode-scanner';
+import { Camera } from 'expo-camera';
 
 import { Header } from '../../components/common/Header';
 import { Card } from '../../components/common/Card';
@@ -34,7 +34,7 @@ export const QRScannerScreen: React.FC = () => {
 
   useEffect(() => {
     (async () => {
-      const { status } = await BarCodeScanner.requestPermissionsAsync();
+      const { status } = await Camera.requestCameraPermissionsAsync();
       setHasPermission(status === 'granted');
     })();
   }, []);
@@ -178,9 +178,10 @@ export const QRScannerScreen: React.FC = () => {
       
       <View style={styles.scannerContainer}>
         {isScanning && !scanned && (
-          <BarCodeScanner
+          <Camera
             onBarCodeScanned={handleBarCodeScanned}
             style={styles.scanner}
+            type={Camera.Constants.Type.back}
           />
         )}
 
