@@ -29,7 +29,7 @@ interface SettingItem {
 }
 
 export const SettingsScreen: React.FC = () => {
-  const { user, logout } = useAuthStore();
+  const { user, logout, clearAllData } = useAuthStore();
   const { theme, setTheme, language, setLanguage } = useAppState();
   const [notifications, setNotifications] = useState({
     push: true,
@@ -68,6 +68,23 @@ export const SettingsScreen: React.FC = () => {
           onPress: () => {
             // TODO: Implement account deletion
             console.log('Delete account');
+          },
+        },
+      ]
+    );
+  };
+
+  const handleResetDemo = () => {
+    Alert.alert(
+      'Reset Demo',
+      'This will log you out and clear all demo data. You can then start fresh with the login flow.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset',
+          style: 'destructive',
+          onPress: async () => {
+            await clearAllData();
           },
         },
       ]
@@ -257,6 +274,19 @@ export const SettingsScreen: React.FC = () => {
           icon: 'log-out',
           type: 'action',
           onPress: handleLogout,
+        },
+      ],
+    },
+    {
+      title: 'Demo Mode',
+      items: [
+        {
+          id: 'reset_demo',
+          title: 'Reset Demo',
+          subtitle: 'Clear demo data and return to login',
+          icon: 'refresh',
+          type: 'action',
+          onPress: handleResetDemo,
         },
       ],
     },
