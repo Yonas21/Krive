@@ -17,8 +17,11 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { usePaymentStore, useVoucherStore } from '../../store';
 import { COLORS, TYPOGRAPHY, SPACING } from '../../constants';
 import { Payment } from '../../types';
+import { useNavigation } from '@react-navigation/native';
+import { Alert } from 'react-native';
 
 export const PaymentScreen: React.FC = () => {
+  const navigation = useNavigation();
   const { payments, fetchPayments, isLoading } = usePaymentStore();
   const { vouchers } = useVoucherStore();
   const [refreshing, setRefreshing] = useState(false);
@@ -141,7 +144,9 @@ export const PaymentScreen: React.FC = () => {
         title="Payment History" 
         subtitle={`${payments.length} transactions`}
         rightIcon="add"
-        onRightPress={() => {/* Navigate to new payment */}}
+        onRightPress={() => {
+          Alert.alert('New Payment', 'Navigate to payment screen');
+        }}
       />
       
       <ScrollView
@@ -226,7 +231,9 @@ export const PaymentScreen: React.FC = () => {
               {selectedFilter === 'all' && (
                 <Button
                   title="Make Payment"
-                  onPress={() => {/* Navigate to new payment */}}
+                  onPress={() => {
+                    Alert.alert('Make Payment', 'Navigate to payment screen');
+                  }}
                   style={styles.payButton}
                 />
               )}
@@ -306,14 +313,18 @@ export const PaymentScreen: React.FC = () => {
                       <>
                         <Button
                           title="Retry Payment"
-                          onPress={() => {/* Retry payment */}}
+                          onPress={() => {
+                            Alert.alert('Retry Payment', `Retrying payment ${payment.paymentId}`);
+                          }}
                           variant="outline"
                           size="small"
                           style={styles.actionButton}
                         />
                         <Button
                           title="Cancel"
-                          onPress={() => {/* Cancel payment */}}
+                          onPress={() => {
+                            Alert.alert('Cancel Payment', `Cancelling payment ${payment.paymentId}`);
+                          }}
                           variant="ghost"
                           size="small"
                           style={styles.actionButton}
@@ -325,14 +336,18 @@ export const PaymentScreen: React.FC = () => {
                       <>
                         <Button
                           title="View Receipt"
-                          onPress={() => {/* View receipt */}}
+                          onPress={() => {
+                            Alert.alert('View Receipt', `Viewing receipt for ${payment.paymentId}`);
+                          }}
                           variant="outline"
                           size="small"
                           style={styles.actionButton}
                         />
                         <Button
                           title="Download"
-                          onPress={() => {/* Download receipt */}}
+                          onPress={() => {
+                            Alert.alert('Download Receipt', `Downloading receipt for ${payment.paymentId}`);
+                          }}
                           variant="ghost"
                           size="small"
                           style={styles.actionButton}
@@ -344,14 +359,18 @@ export const PaymentScreen: React.FC = () => {
                       <>
                         <Button
                           title="Try Again"
-                          onPress={() => {/* Try again */}}
+                          onPress={() => {
+                            Alert.alert('Try Again', `Retrying failed payment ${payment.paymentId}`);
+                          }}
                           variant="outline"
                           size="small"
                           style={styles.actionButton}
                         />
                         <Button
                           title="Contact Support"
-                          onPress={() => {/* Contact support */}}
+                          onPress={() => {
+                            Alert.alert('Contact Support', 'Opening support chat');
+                          }}
                           variant="ghost"
                           size="small"
                           style={styles.actionButton}
