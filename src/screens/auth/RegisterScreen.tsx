@@ -10,8 +10,9 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
+import { RouteProp } from '@react-navigation/native';
 
 import { Header } from '../../components/common/Header';
 import { Input } from '../../components/common/Input';
@@ -25,13 +26,17 @@ type RegisterScreenNavigationProp = StackNavigationProp<RootStackParamList, 'Aut
 
 export const RegisterScreen: React.FC = () => {
   const navigation = useNavigation<RegisterScreenNavigationProp>();
+  const route = useRoute<RouteProp<{ Auth: { Register: { selectedRole?: string } } }, 'Auth'>>();
   const { register, isLoading, error, clearError } = useAuthStore();
+  
+  // Get selected role from navigation params
+  const selectedRole = route.params?.Register?.selectedRole as UserRole || 'parent';
   
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
     email: '',
-    role: 'parent' as UserRole,
+    role: selectedRole as UserRole,
     password: '',
     confirmPassword: '',
   });
@@ -145,7 +150,7 @@ export const RegisterScreen: React.FC = () => {
       >
         <Header 
           title="Create Account" 
-          subtitle="Join Krive for safe school transport"
+          subtitle={`Join Krive as ${selectedRole.charAt(0).toUpperCase() + selectedRole.slice(1)}`}
           showBack
           onBackPress={() => navigation.goBack()}
         />
@@ -156,6 +161,22 @@ export const RegisterScreen: React.FC = () => {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.content}>
+            {/* Role Display */}
+            <View style={styles.roleDisplay}>
+              <Text style={styles.roleTitle}>Selected Role</Text>
+              <View style={styles.roleCard}>
+                <Text style={styles.roleText}>
+                  {selectedRole.charAt(0).toUpperCase() + selectedRole.slice(1)}
+                </Text>
+                <Text style={styles.roleDescription}>
+                  {selectedRole === 'parent' && 'Manage children & vouchers'}
+                  {selectedRole === 'driver' && 'Manage routes & scans'}
+                  {selectedRole === 'student' && 'View vouchers & QR codes'}
+                  {selectedRole === 'admin' && 'Manage system & reports'}
+                </Text>
+              </View>
+            </View>
+
             <View style={styles.formContainer}>
               <Input
                 label="Full Name"
@@ -261,6 +282,42 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: SPACING.LG,
     paddingTop: SPACING.LG,
+  },
+  
+  roleDisplay: {
+    marginBottom: SPACING.LG,
+  },
+  
+  roleTitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_SECONDARY,
+    marginBottom: SPACING.SM,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  
+  roleCard: {
+    backgroundColor: COLORS.PRIMARY + '10',
+    borderWidth: 2,
+    borderColor: COLORS.PRIMARY,
+    borderRadius: 12,
+    padding: SPACING.LG,
+    alignItems: 'center',
+  },
+  
+  roleText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XL,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.PRIMARY,
+    marginBottom: SPACING.XS,
+  },
+  
+  roleDescription: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.TEXT_SECONDARY,
+    textAlign: 'center',
   },
   
   formContainer: {
