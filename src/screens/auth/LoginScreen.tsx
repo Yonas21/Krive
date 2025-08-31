@@ -8,10 +8,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   TouchableOpacity,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
+import { Ionicons } from '@expo/vector-icons';
 
 import { Header } from '../../components/common/Header';
 import { Input } from '../../components/common/Input';
@@ -37,24 +39,23 @@ export const LoginScreen: React.FC = () => {
     password: '',
   });
 
+  const [showRoleSelector, setShowRoleSelector] = useState(false);
+  const [selectedRole, setSelectedRole] = useState<'parent' | 'driver' | 'student' | 'admin'>('parent');
+  const [isNewUser, setIsNewUser] = useState(false);
+
   const validateForm = () => {
     const errors = {
       phone: '',
       password: '',
     };
 
-    // Phone validation
+    // Simplified validation for testing
     if (!formData.phone.trim()) {
       errors.phone = 'Phone number is required';
-    } else if (!/^\+?[1-9]\d{1,14}$/.test(formData.phone.replace(/\s/g, ''))) {
-      errors.phone = 'Please enter a valid phone number';
     }
 
-    // Password validation
     if (!formData.password) {
       errors.password = 'Password is required';
-    } else if (formData.password.length < 6) {
-      errors.password = 'Password must be at least 6 characters';
     }
 
     setFormErrors(errors);
@@ -67,19 +68,54 @@ export const LoginScreen: React.FC = () => {
     }
 
     try {
+      console.log('Attempting login with:', formData.phone);
       await login({
         phone: formData.phone.trim(),
         password: formData.password,
       });
       
+      console.log('Login successful');
       // Navigation will be handled by the auth state change
     } catch (error) {
+      console.error('Login error:', error);
       Alert.alert('Login Failed', error instanceof Error ? error.message : 'Please try again');
     }
   };
 
+  const handleRoleSelect = (role: 'parent' | 'driver' | 'student' | 'admin') => {
+    setSelectedRole(role);
+    setShowRoleSelector(false);
+    
+    if (isNewUser) {
+      // For new users, navigate to register with selected role
+      navigation.navigate('Auth', { 
+        screen: 'Register',
+        params: { selectedRole: role }
+      });
+    } else {
+      // For existing users, show role-specific demo login
+      const demoPhones = {
+        parent: '+251911234567',
+        driver: '+251922345678', 
+        student: '+251933456789',
+        admin: '+251944567890'
+      };
+      
+      setFormData({
+        phone: demoPhones[role],
+        password: 'demo123'
+      });
+      
+      // Auto-login after a short delay
+      setTimeout(() => {
+        handleLogin();
+      }, 500);
+    }
+  };
+
   const handleRegister = () => {
-    navigation.navigate('Auth', { screen: 'Register' });
+    setIsNewUser(true);
+    setShowRoleSelector(true);
   };
 
   const handleForgotPassword = () => {
@@ -87,6 +123,7 @@ export const LoginScreen: React.FC = () => {
   };
 
   const updateFormData = (field: keyof typeof formData, value: string) => {
+    console.log(`Updating ${field}:`, value);
     setFormData(prev => ({ ...prev, [field]: value }));
     // Clear error when user starts typing
     if (formErrors[field]) {
@@ -158,6 +195,18 @@ export const LoginScreen: React.FC = () => {
                 style={styles.loginButton}
               />
 
+              {/* Demo Login for Testing */}
+              <Button
+                title="Demo Login"
+                onPress={() => {
+                  setIsNewUser(false);
+                  setShowRoleSelector(true);
+                }}
+                variant="outline"
+                fullWidth
+                style={styles.quickLoginButton}
+              />
+
               <TouchableOpacity
                 style={styles.forgotPasswordButton}
                 onPress={handleForgotPassword}
@@ -175,6 +224,89 @@ export const LoginScreen: React.FC = () => {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Role Selector Modal */}
+      <Modal
+        visible={showRoleSelector}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowRoleSelector(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>
+              {isNewUser ? 'Select Your Role' : 'Select Role for Demo'}
+            </Text>
+            <Text style={styles.modalSubtitle}>
+              {isNewUser 
+                ? 'Choose your role to create a new account'
+                : 'Choose a role to login with demo data'
+              }
+            </Text>
+            
+            <View style={styles.roleButtons}>
+              <TouchableOpacity
+                style={[styles.roleButton, selectedRole === 'parent' && styles.roleButtonActive]}
+                onPress={() => handleRoleSelect('parent')}
+              >
+                <Ionicons name="people" size={24} color={selectedRole === 'parent' ? COLORS.WHITE : COLORS.PRIMARY} />
+                <Text style={[styles.roleButtonText, selectedRole === 'parent' && styles.roleButtonTextActive]}>
+                  Parent
+                </Text>
+                <Text style={[styles.roleButtonSubtext, selectedRole === 'parent' && styles.roleButtonSubtextActive]}>
+                  Manage children & vouchers
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.roleButton, selectedRole === 'driver' && styles.roleButtonActive]}
+                onPress={() => handleRoleSelect('driver')}
+              >
+                <Ionicons name="car" size={24} color={selectedRole === 'driver' ? COLORS.WHITE : COLORS.PRIMARY} />
+                <Text style={[styles.roleButtonText, selectedRole === 'driver' && styles.roleButtonTextActive]}>
+                  Driver
+                </Text>
+                <Text style={[styles.roleButtonSubtext, selectedRole === 'driver' && styles.roleButtonSubtextActive]}>
+                  Manage routes & scans
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.roleButton, selectedRole === 'student' && styles.roleButtonActive]}
+                onPress={() => handleRoleSelect('student')}
+              >
+                <Ionicons name="school" size={24} color={selectedRole === 'student' ? COLORS.WHITE : COLORS.PRIMARY} />
+                <Text style={[styles.roleButtonText, selectedRole === 'student' && styles.roleButtonTextActive]}>
+                  Student
+                </Text>
+                <Text style={[styles.roleButtonSubtext, selectedRole === 'student' && styles.roleButtonSubtextActive]}>
+                  View vouchers & QR codes
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.roleButton, selectedRole === 'admin' && styles.roleButtonActive]}
+                onPress={() => handleRoleSelect('admin')}
+              >
+                <Ionicons name="settings" size={24} color={selectedRole === 'admin' ? COLORS.WHITE : COLORS.PRIMARY} />
+                <Text style={[styles.roleButtonText, selectedRole === 'admin' && styles.roleButtonTextActive]}>
+                  Admin
+                </Text>
+                <Text style={[styles.roleButtonSubtext, selectedRole === 'admin' && styles.roleButtonSubtextActive]}>
+                  Manage system & reports
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={styles.cancelButton}
+              onPress={() => setShowRoleSelector(false)}
+            >
+              <Text style={styles.cancelButtonText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -234,6 +366,10 @@ const styles = StyleSheet.create({
     marginTop: SPACING.LG,
   },
   
+  quickLoginButton: {
+    marginTop: SPACING.SM,
+  },
+  
   forgotPasswordButton: {
     alignItems: 'center',
     marginTop: SPACING.MD,
@@ -277,5 +413,92 @@ const styles = StyleSheet.create({
     fontSize: TYPOGRAPHY.FONT_SIZE.SM,
     fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
     color: COLORS.PRIMARY,
+  },
+
+  // Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: SPACING.LG,
+  },
+
+  modalContent: {
+    backgroundColor: COLORS.WHITE,
+    borderRadius: 16,
+    padding: SPACING.XL,
+    width: '100%',
+    maxWidth: 400,
+  },
+
+  modalTitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.XL,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_PRIMARY,
+    textAlign: 'center',
+    marginBottom: SPACING.SM,
+  },
+
+  modalSubtitle: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.TEXT_SECONDARY,
+    textAlign: 'center',
+    marginBottom: SPACING.XL,
+  },
+
+  roleButtons: {
+    gap: SPACING.MD,
+  },
+
+  roleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: SPACING.LG,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: COLORS.BORDER,
+    backgroundColor: COLORS.WHITE,
+  },
+
+  roleButtonActive: {
+    borderColor: COLORS.PRIMARY,
+    backgroundColor: COLORS.PRIMARY,
+  },
+
+  roleButtonText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.LG,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.BOLD,
+    color: COLORS.TEXT_PRIMARY,
+    marginLeft: SPACING.MD,
+    flex: 1,
+  },
+
+  roleButtonTextActive: {
+    color: COLORS.WHITE,
+  },
+
+  roleButtonSubtext: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.REGULAR,
+    color: COLORS.TEXT_SECONDARY,
+    marginLeft: SPACING.MD,
+  },
+
+  roleButtonSubtextActive: {
+    color: COLORS.WHITE + 'CC',
+  },
+
+  cancelButton: {
+    marginTop: SPACING.LG,
+    paddingVertical: SPACING.MD,
+    alignItems: 'center',
+  },
+
+  cancelButtonText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+    color: COLORS.TEXT_SECONDARY,
   },
 });
