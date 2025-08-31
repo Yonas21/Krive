@@ -53,9 +53,7 @@ export const useAppStore = create<AppStore>()(
       name: 'krive-store',
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (state) => ({
-        // Only persist these slices
-        user: state.user,
-        isAuthenticated: state.isAuthenticated,
+        // Only persist these slices (excluding auth for demo)
         theme: state.theme,
         language: state.language,
         userPreferences: state.userPreferences,
@@ -84,6 +82,7 @@ export const useAuthStore = () => {
     clearError: store.clearError,
     refreshToken: store.refreshToken,
     updateUserProfile: store.updateUserProfile,
+    clearAllData: store.clearAllData,
   };
 };
 
