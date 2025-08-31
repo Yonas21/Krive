@@ -7,9 +7,9 @@ import {
   Dimensions,
   TouchableOpacity,
 } from 'react-native';
-import { BarCodeScanner } from 'expo-barcode-scanner';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, TYPOGRAPHY, SPACING } from '../../constants';
+import { LoadingSpinner } from './LoadingSpinner';
 
 interface QRScannerProps {
   onScan: (data: string) => void;
@@ -29,17 +29,49 @@ export const QRScanner: React.FC<QRScannerProps> = ({
 }) => {
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
   const [scanned, setScanned] = useState(false);
+  const [isExpoGo, setIsExpoGo] = useState(false);
+  const [Camera, setCamera] = useState<any>(null);
 
   useEffect(() => {
-    const getBarCodeScannerPermissions = async () => {
-      const { status } = await BarCodeScanner.requestPermissionsAsync();
-      setHasPermission(status === 'granted');
+    const initializeScanner = async () => {
+      try {
+        // Try to import expo-camera first
+        const { Camera: CameraModule } = await import('expo-camera');
+        setCamera(() => CameraModule);
+        
+        // Request permissions
+        const { status } = await CameraModule.requestCameraPermissionsAsync();
+        setHasPermission(status === 'granted');
+      } catch (error) {
+        console.warn('expo-camera not available, using fallback mode');
+        setIsExpoGo(true);
+        setHasPermission(false);
+      }
     };
 
-    getBarCodeScannerPermissions();
+    initializeScanner();
   }, []);
 
-  const handleBarCodeScanned = ({ type, data }: { type: string; data: string }) => {
+  const handleManualInput = () => {
+    Alert.prompt(
+      'Manual QR Code Entry',
+      'Please enter the QR code data manually:',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Submit',
+          onPress: (text) => {
+            if (text) {
+              handleQRCodeData(text);
+            }
+          },
+        },
+      ],
+      'plain-text'
+    );
+  };
+
+  const handleQRCodeData = (data: string) => {
     if (scanned) return;
     
     setScanned(true);
@@ -68,21 +100,34 @@ export const QRScanner: React.FC<QRScannerProps> = ({
     return (
       <View style={styles.container}>
         <View style={styles.permissionContainer}>
-          <LoadingSpinner text="Requesting camera permission..." />
+          <LoadingSpinner text="Initializing scanner..." />
         </View>
       </View>
     );
   }
 
-  if (hasPermission === false) {
+  if (hasPermission === false || isExpoGo) {
     return (
       <View style={styles.container}>
         <View style={styles.permissionContainer}>
-          <Ionicons name="camera-off" size={64} color={COLORS.GRAY_400} />
-          <Text style={styles.permissionTitle}>Camera Access Required</Text>
-          <Text style={styles.permissionText}>
-            Please enable camera access in your device settings to scan QR codes.
+          <Ionicons name="camera-outline" size={64} color={COLORS.GRAY_400} />
+          <Text style={styles.permissionTitle}>
+            {isExpoGo ? 'Development Build Required' : 'Camera Access Required'}
           </Text>
+          <Text style={styles.permissionText}>
+            {isExpoGo 
+              ? 'QR scanning requires a development build. For now, you can manually enter QR codes.'
+              : 'Please enable camera access in your device settings to scan QR codes.'
+            }
+          </Text>
+          
+          {isExpoGo && (
+            <TouchableOpacity style={styles.manualButton} onPress={handleManualInput}>
+              <Ionicons name="create-outline" size={20} color={COLORS.WHITE} />
+              <Text style={styles.manualButtonText}>Enter QR Code Manually</Text>
+            </TouchableOpacity>
+          )}
+          
           <TouchableOpacity style={styles.permissionButton} onPress={onClose}>
             <Text style={styles.permissionButtonText}>Go Back</Text>
           </TouchableOpacity>
@@ -91,11 +136,22 @@ export const QRScanner: React.FC<QRScannerProps> = ({
     );
   }
 
+  if (!Camera) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.permissionContainer}>
+          <LoadingSpinner text="Loading camera..." />
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
-      <BarCodeScanner
-        onBarCodeScanned={scanned ? undefined : handleBarCodeScanned}
+      <Camera
         style={styles.scanner}
+        type={Camera.Constants.Type.back}
+        onBarCodeScanned={scanned ? undefined : ({ data }: { data: string }) => handleQRCodeData(data)}
       />
       
       {/* Overlay */}
@@ -302,7 +358,22 @@ const styles = StyleSheet.create({
     fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
     color: COLORS.WHITE,
   },
+  
+  manualButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.SECONDARY,
+    paddingHorizontal: SPACING.LG,
+    paddingVertical: SPACING.MD,
+    borderRadius: 25,
+    marginBottom: SPACING.LG,
+  },
+  
+  manualButtonText: {
+    fontSize: TYPOGRAPHY.FONT_SIZE.SM,
+    fontFamily: TYPOGRAPHY.FONT_FAMILY.MEDIUM,
+    color: COLORS.WHITE,
+    marginLeft: SPACING.SM,
+  },
 });
 
-// Import LoadingSpinner at the top
-import { LoadingSpinner } from './LoadingSpinner';
