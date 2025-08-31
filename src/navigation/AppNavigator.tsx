@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { useAuthStore } from '../store';
@@ -20,12 +20,13 @@ const Stack = createStackNavigator<RootStackParamList>();
 
 export const AppNavigator: React.FC = () => {
   const { isAuthenticated, user, isLoading } = useAuthStore();
+  const navigationRef = useRef<any>(null);
 
   if (isLoading) {
     return <LoadingSpinner fullScreen text="Loading..." />;
   }
 
-  const getInitialRoute = () => {
+  const getRouteForUser = () => {
     if (!isAuthenticated || !user) {
       return 'Auth';
     }
@@ -47,10 +48,19 @@ export const AppNavigator: React.FC = () => {
     }
   };
 
+  // Handle navigation when auth state changes
+  useEffect(() => {
+    if (navigationRef.current && isAuthenticated && user) {
+      const routeName = getRouteForUser();
+      console.log('Navigating to:', routeName, 'for user role:', user.role);
+      navigationRef.current.navigate(routeName);
+    }
+  }, [isAuthenticated, user]);
+
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef}>
       <Stack.Navigator
-        initialRouteName={getInitialRoute()}
+        initialRouteName="Auth"
         screenOptions={{
           headerShown: false,
         }}
